@@ -1,132 +1,209 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import {
-  OnboardingShell,
-  PrimaryButton,
-  TextField,
-} from '../../components/onboarding/OnboardingUI';
-import { useProfileStore, NAME_NOT_PROVIDED } from '../../stores/useProfileStore';
+import { useProfileStore, normalizePhone } from '../../stores/useProfileStore';
+import { useAppStore } from '../../stores/useAppStore';
 import { BLOOD_GROUPS, type BloodGroup } from '../../types';
-import { palette, MIN_TOUCH, tabular } from '../../theme/emergency';
+import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Profile'>;
 
 export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<Nav>();
+  const theme = useAppStore((s) => s.theme);
+  const t = getDesignTokens(theme);
+
+  const storedPhone = useProfileStore((s) => s.phoneNumber);
   const storedName = useProfileStore((s) => s.fullName);
   const storedBlood = useProfileStore((s) => s.bloodGroup);
+  const storedPlace = useProfileStore((s) => s.nativePlace);
   const storedNotes = useProfileStore((s) => s.medicalNotes);
   const setProfile = useProfileStore((s) => s.setProfile);
 
+  const [phoneNumber, setPhoneNumber] = useState(storedPhone || '+91 ');
   const [fullName, setFullName] = useState(storedName);
   const [bloodGroup, setBloodGroup] = useState<BloodGroup | null>(storedBlood);
+  const [nativePlace, setNativePlace] = useState(storedPlace);
   const [medicalNotes, setMedicalNotes] = useState(storedNotes);
+  const [error, setError] = useState<string | null>(null);
 
   const handleContinue = () => {
-    const name = fullName.trim();
-    const notes = medicalNotes.trim();
-    // Only bump the sync revision when something actually changed.
-    if (name !== storedName || bloodGroup !== storedBlood || notes !== storedNotes) {
-      setProfile({ fullName: name, bloodGroup, medicalNotes: notes });
+    const cleanPhone = normalizePhone(phoneNumber);
+    if (!cleanPhone) {
+      setError('Enter a valid phone number with country code (e.g. +91 9876543210).');
+      return;
     }
+    setError(null);
+    setProfile({
+      phoneNumber: cleanPhone,
+      fullName: fullName.trim(),
+      bloodGroup,
+      nativePlace: nativePlace.trim(),
+      medicalNotes: medicalNotes.trim(),
+    });
     navigation.navigate('Contacts');
   };
 
   return (
-    <OnboardingShell
-      step={2}
-      title="Your medical card"
-      subtitle="Shown to responders and sent with an alert. Everything here is optional, and you can change it later."
-      onBack={() => navigation.goBack()}
-      footer={<PrimaryButton label="Continue" icon="arrow-right" onPress={handleContinue} />}
-    >
-      <TextField
-        label="Full name"
-        value={fullName}
-        onChangeText={setFullName}
-        placeholder="As responders should call you"
-        helper={`If left empty, alerts show "${NAME_NOT_PROVIDED}".`}
-        maxLength={80}
-        autoCapitalize="words"
-        autoComplete="name"
-        textContentType="name"
-      />
+    <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <View style={[styles.brandBox, { backgroundColor: t.primaryBg }]}>
+            <MaterialCommunityIcons name="pulse" size={26} color={t.primaryText} />
+          </View>
+          <Text style={[styles.title, { color: t.textPrimary }]}>Sign in with Phone</Text>
+          <Text style={[styles.subtitle, { color: t.textSecondary }]}>
+            Your phone number identifies you on the Command Center and Rescuer Lock-Screen Card.
+          </Text>
 
-      <View style={styles.group}>
-        <Text style={styles.groupLabel}>BLOOD GROUP</Text>
-        <View style={styles.chipGrid}>
-          {BLOOD_GROUPS.map((bg) => {
-            const selected = bloodGroup === bg;
-            return (
-              <Pressable
-                key={bg}
-                onPress={() => setBloodGroup(selected ? null : bg)}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`Blood group ${bg}`}
-                style={({ pressed }) => [
-                  styles.chip,
-                  {
-                    backgroundColor: selected ? palette.crimsonSoft : palette.surface,
-                    borderColor: selected ? palette.crimson : palette.hairlineStrong,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    tabular,
-                    { color: selected ? palette.crimson : palette.textPrimary },
-                  ]}
-                >
-                  {bg}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={styles.groupHelper}>Tap again to clear. Leave empty if unknown.</Text>
-      </View>
+          <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+            <Text style={[styles.label, { color: t.textMuted }]}>PHONE NUMBER (REQUIRED)</Text>
+            <TextInput
+              value={phoneNumber}
+              onChangeText={setPhoneNumber}
+              placeholder="+91 98765 43210"
+              placeholderTextColor={t.textMuted}
+              keyboardType="phone-pad"
+              style={[styles.input, tabular, { backgroundColor: t.cardInner, color: t.textPrimary }]}
+            />
+            {error ? <Text style={[styles.errText, { color: t.crimson }]}>{error}</Text> : null}
 
-      <TextField
-        label="Medical notes"
-        value={medicalNotes}
-        onChangeText={setMedicalNotes}
-        placeholder="Allergies, conditions, medication, implants"
-        helper="Plain text. Keep it short; SMS fallbacks cannot carry long notes."
-        maxLength={500}
-        multiline
-        showCounter
-      />
-    </OnboardingShell>
+            <Text style={[styles.label, { color: t.textMuted, marginTop: 14 }]}>FULL NAME</Text>
+            <TextInput
+              value={fullName}
+              onChangeText={setFullName}
+              placeholder="Your name as responders should call you"
+              placeholderTextColor={t.textMuted}
+              autoCapitalize="words"
+              style={[styles.input, { backgroundColor: t.cardInner, color: t.textPrimary }]}
+            />
+
+            <Text style={[styles.label, { color: t.textMuted, marginTop: 14 }]}>NATIVE PLACE / CITY</Text>
+            <TextInput
+              value={nativePlace}
+              onChangeText={setNativePlace}
+              placeholder="e.g. Mangalore, Karnataka"
+              placeholderTextColor={t.textMuted}
+              style={[styles.input, { backgroundColor: t.cardInner, color: t.textPrimary }]}
+            />
+
+            <Text style={[styles.label, { color: t.textMuted, marginTop: 14 }]}>BLOOD GROUP</Text>
+            <View style={styles.chipGrid}>
+              {BLOOD_GROUPS.map((bg) => {
+                const selected = bloodGroup === bg;
+                return (
+                  <Pressable
+                    key={bg}
+                    onPress={() => setBloodGroup(selected ? null : bg)}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: selected ? t.crimsonSoft : t.cardInner },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        tabular,
+                        { color: selected ? t.crimson : t.textPrimary },
+                      ]}
+                    >
+                      {bg}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.label, { color: t.textMuted, marginTop: 14 }]}>
+              MEDICAL NOTES / ALLERGIES
+            </Text>
+            <TextInput
+              value={medicalNotes}
+              onChangeText={setMedicalNotes}
+              placeholder="Asthma, diabetes, allergies, medications"
+              placeholderTextColor={t.textMuted}
+              multiline
+              style={[
+                styles.input,
+                { minHeight: 74, paddingTop: 12, backgroundColor: t.cardInner, color: t.textPrimary },
+              ]}
+            />
+          </View>
+
+          <Pressable
+            onPress={handleContinue}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              { backgroundColor: t.primaryBg },
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <Text style={[styles.primaryBtnText, { color: t.primaryText }]}>Continue to Emergency Contacts</Text>
+            <MaterialCommunityIcons name="arrow-right" size={18} color={t.primaryText} />
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  group: { marginBottom: 22 },
-  groupLabel: {
-    color: palette.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 0.8,
-    marginBottom: 8,
+  flex: { flex: 1 },
+  safe: { flex: 1 },
+  body: { padding: 20, paddingBottom: 40 },
+  brandBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
   },
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
+  subtitle: { fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 20 },
+  card: { borderRadius: 24, padding: 18 },
+  label: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, marginBottom: 8 },
+  input: {
+    minHeight: MIN_TOUCH,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    fontSize: 15,
+  },
+  errText: { fontSize: 12, marginTop: 6, fontWeight: '600' },
   chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    width: '23%',
+    width: '22.5%',
     flexGrow: 1,
-    minWidth: 68,
-    minHeight: MIN_TOUCH,
+    minHeight: 42,
     borderRadius: 12,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipText: { fontSize: 16, fontWeight: '700' },
-  groupHelper: { color: palette.textMuted, fontSize: 12, marginTop: 8 },
-  pressed: { opacity: 0.7 },
+  chipText: { fontSize: 14, fontWeight: '700' },
+  primaryBtn: {
+    marginTop: 20,
+    minHeight: MIN_TOUCH + 6,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryBtnText: { fontSize: 15, fontWeight: '700' },
 });

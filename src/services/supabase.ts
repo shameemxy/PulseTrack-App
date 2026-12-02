@@ -4,17 +4,13 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { env, isBackendConfigured } from '../config/env';
 import type {
+  DispatchedHelpline,
   EmergencyContact,
   IncidentPrivate,
   IncidentPublic,
+  NearbyPin,
 } from '../types';
 
-/**
- * When the env keys are missing the client is still constructed (so imports
- * never crash Expo Go), but it points at a non-resolvable host and every
- * service goes through ensureSession(), which throws BackendNotConfiguredError
- * first. Nothing ever talks to a made-up project.
- */
 const UNCONFIGURED_URL = 'https://unconfigured.invalid';
 
 export const supabase = createClient(
@@ -27,13 +23,11 @@ export const supabase = createClient(
       persistSession: true,
       detectSessionInUrl: false,
     },
-    realtime: { params: { eventsPerSecond: 2 } },
+    realtime: { params: { eventsPerSecond: 3 } },
   }
 );
 
 if (isBackendConfigured) {
-  // Refresh tokens only while the app is foregrounded (battery); ensureSession()
-  // still refreshes on demand when an emergency fires from the background.
   AppState.addEventListener('change', (state) => {
     if (state === 'active') {
       supabase.auth.startAutoRefresh();
@@ -52,11 +46,6 @@ export class BackendNotConfiguredError extends Error {
 
 let pendingSignIn: Promise<Session> | null = null;
 
-/**
- * Returns a valid session, creating an anonymous one on first use. The anonymous
- * user id is what owns this device's profile, contacts and incidents via RLS.
- * Requires "Allow anonymous sign-ins" to be enabled in the Supabase Dashboard.
- */
 export async function ensureSession(): Promise<Session> {
   if (!isBackendConfigured) throw new BackendNotConfiguredError();
 
@@ -67,7 +56,7 @@ export async function ensureSession(): Promise<Session> {
     pendingSignIn = (async () => {
       const { data: signIn, error } = await supabase.auth.signInAnonymously();
       if (error || !signIn.session) {
-        throw error ?? new Error('Anonymous sign-in returned no session');
+        throw error ?? new Error('Anonymous sign-in returned no session. Enable Anonymous Sign-ins in Supabase Auth > Providers.');
       }
       return signIn.session;
     })().finally(() => {
@@ -76,10 +65,6 @@ export async function ensureSession(): Promise<Session> {
   }
   return pendingSignIn;
 }
-
-// ---------------------------------------------------------------------------
-// Write results and error classification
-// ---------------------------------------------------------------------------
 
 export type WriteResult =
   | { kind: 'ok' }
@@ -94,7 +79,6 @@ interface ErrorLike {
   name?: string;
 }
 
-/** Postgres unique violation: the row is already stored (idempotent retry). */
 const PG_UNIQUE_VIOLATION = '23505';
 
 export function classifyError(err: ErrorLike, status?: number): WriteResult {
@@ -115,12 +99,10 @@ export function classifyError(err: ErrorLike, status?: number): WriteResult {
   return { kind: 'permanent', message: `${err.code ?? http}: ${message}` };
 }
 
-// ---------------------------------------------------------------------------
-// Incident write (three idempotent inserts; the client supplies every id)
-// ---------------------------------------------------------------------------
-
 export type IncidentPublicInsert = Pick<
   IncidentPublic,
+  | 'victim_phone'
+  | 'victim_name'
   | 'latitude'
   | 'longitude'
   | 'altitude'
@@ -128,21 +110,26 @@ export type IncidentPublicInsert = Pick<
   | 'battery_pct'
   | 'impact_g'
   | 'audio_db'
+  | 'network_state'
   | 'mode'
   | 'trigger_reason'
   | 'transmission_tier'
   | 'trapped_count'
+  | 'route_start'
+  | 'route_destination'
+  | 'route_planned'
+  | 'route_deviated'
 >;
 
 export type IncidentPrivateInsert = Pick<
   IncidentPrivate,
-  'victim_name' | 'blood_group' | 'medical_notes' | 'ice_contacts'
+  'victim_name' | 'victim_phone' | 'blood_group' | 'native_place' | 'medical_notes' | 'ice_contacts'
 >;
 
 export interface FamilyLinkInsert {
   id: string;
-  token_hash: string; // sha256 hex of the raw 64-char hex token
-  expires_at: string; // ISO timestamp, max 7 days ahead (enforced by RLS)
+  token_hash: string;
+  expires_at: string;
 }
 
 export interface IncidentWriteJob {
@@ -157,16 +144,48 @@ export async function writeIncident(job: IncidentWriteJob): Promise<WriteResult>
     const session = await ensureSession();
     const uid = session.user.id;
 
-    const pub = await supabase
+    // Attempt full v2 insert first; if v2 migration hasn't been applied yet, fall back to v1 columns cleanly!
+    let pub = await supabase
       .from('incidents_public')
       .insert({ id: job.incidentId, user_id: uid, ...job.publicRow });
+
+    if (pub.error && pub.error.code === 'PGRST204') {
+      pub = await supabase.from('incidents_public').insert({
+        id: job.incidentId,
+        user_id: uid,
+        latitude: job.publicRow.latitude,
+        longitude: job.publicRow.longitude,
+        altitude: job.publicRow.altitude,
+        accuracy: job.publicRow.accuracy,
+        battery_pct: job.publicRow.battery_pct,
+        impact_g: job.publicRow.impact_g,
+        audio_db: job.publicRow.audio_db,
+        mode: job.publicRow.mode,
+        trigger_reason: job.publicRow.trigger_reason,
+        transmission_tier: job.publicRow.transmission_tier,
+        trapped_count: job.publicRow.trapped_count,
+      });
+    }
+
     if (pub.error && pub.error.code !== PG_UNIQUE_VIOLATION) {
       return classifyError(pub.error, pub.status);
     }
 
-    const priv = await supabase
+    let priv = await supabase
       .from('incidents_private')
       .insert({ incident_id: job.incidentId, user_id: uid, ...job.privateRow });
+
+    if (priv.error && priv.error.code === 'PGRST204') {
+      priv = await supabase.from('incidents_private').insert({
+        incident_id: job.incidentId,
+        user_id: uid,
+        victim_name: job.privateRow.victim_name,
+        blood_group: job.privateRow.blood_group,
+        medical_notes: job.privateRow.medical_notes,
+        ice_contacts: job.privateRow.ice_contacts,
+      });
+    }
+
     if (priv.error && priv.error.code !== PG_UNIQUE_VIOLATION) {
       return classifyError(priv.error, priv.status);
     }
@@ -183,6 +202,12 @@ export async function writeIncident(job: IncidentWriteJob): Promise<WriteResult>
         return classifyError(res.error, res.status);
       }
     }
+
+    // Trigger initial Gemini AI triage immediately once rows are stored
+    void supabase.functions
+      .invoke('triage-incident', { body: { incident_id: job.incidentId } })
+      .catch(() => undefined);
+
     return { kind: 'ok' };
   } catch (err) {
     return classifyError(err as ErrorLike);
@@ -197,7 +222,6 @@ export async function resolveIncidentRemote(incidentId: string): Promise<WriteRe
     });
     if (error) return classifyError(error, status);
     const result = data as { success: boolean; code?: string } | null;
-    // NOT_OPEN means it was already resolved or rescued: that is a success.
     if (result && (result.success || result.code === 'NOT_OPEN')) return { kind: 'ok' };
     return { kind: 'permanent', message: result?.code ?? 'resolve_my_incident failed' };
   } catch (err) {
@@ -205,13 +229,50 @@ export async function resolveIncidentRemote(incidentId: string): Promise<WriteRe
   }
 }
 
-// ---------------------------------------------------------------------------
-// Profile + contacts sync
-// ---------------------------------------------------------------------------
+export async function flagDuressRemote(incidentId: string): Promise<boolean> {
+  try {
+    await ensureSession();
+    const { error } = await supabase.rpc('flag_duress_incident', {
+      p_incident_id: incidentId,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchNearbyPinsRemote(): Promise<NearbyPin[]> {
+  if (!isBackendConfigured) return [];
+  try {
+    const { data, error } = await supabase.rpc('get_nearby_pulsetrack_pins');
+    if (error || !data) return [];
+    return data as NearbyPin[];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchDispatchedHelplines(incidentId: string): Promise<DispatchedHelpline[]> {
+  if (!isBackendConfigured) return [];
+  try {
+    await ensureSession();
+    const { data, error } = await supabase
+      .from('incident_dispatches')
+      .select('*')
+      .eq('incident_id', incidentId)
+      .order('created_at', { ascending: false });
+    if (error || !data) return [];
+    return data as DispatchedHelpline[];
+  } catch {
+    return [];
+  }
+}
 
 export interface ProfileSyncPayload {
+  phoneNumber: string;
   fullName: string;
   bloodGroup: string | null;
+  nativePlace: string | null;
   medicalNotes: string | null;
   contacts: EmergencyContact[];
 }
@@ -221,15 +282,30 @@ export async function syncProfileRemote(payload: ProfileSyncPayload): Promise<Wr
     const session = await ensureSession();
     const uid = session.user.id;
 
-    const profileRes = await supabase.from('user_profiles').upsert(
+    let profileRes = await supabase.from('user_profiles').upsert(
       {
         user_id: uid,
+        phone: payload.phoneNumber || null,
         full_name: payload.fullName,
         blood_group: payload.bloodGroup,
+        native_place: payload.nativePlace,
         medical_notes: payload.medicalNotes,
       },
       { onConflict: 'user_id' }
     );
+
+    if (profileRes.error && profileRes.error.code === 'PGRST204') {
+      profileRes = await supabase.from('user_profiles').upsert(
+        {
+          user_id: uid,
+          full_name: payload.fullName,
+          blood_group: payload.bloodGroup,
+          medical_notes: payload.medicalNotes,
+        },
+        { onConflict: 'user_id' }
+      );
+    }
+
     if (profileRes.error) return classifyError(profileRes.error, profileRes.status);
 
     if (payload.contacts.length > 0) {
@@ -246,7 +322,6 @@ export async function syncProfileRemote(payload: ProfileSyncPayload): Promise<Wr
       if (upsertRes.error) return classifyError(upsertRes.error, upsertRes.status);
     }
 
-    // Remove contacts the user deleted locally.
     const keepIds = payload.contacts.map((c) => c.id);
     let del = supabase.from('emergency_contacts').delete().eq('user_id', uid);
     if (keepIds.length > 0) {

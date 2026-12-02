@@ -1,32 +1,41 @@
 import { create } from 'zustand';
 
-/**
- * Sensor readings. Battery and noise are null until a real reading exists.
- * Noise stays null until real microphone metering is implemented (Phase 3);
- * the previous build fabricated dB values from the accelerometer.
- */
 interface TelemetryState {
   currentImpactG: number;
-  currentNoiseDb: number | null;
+  currentMotionMs2: number;
+  currentNoiseDb: number;
+  motionHistory: number[];
+  audioHistory: number[];
+  impactThresholdMs2: number;
   impactThresholdG: number;
   noiseThresholdDb: number;
   isThresholdLocked: boolean;
   batteryLevel: number | null;
   isImpactTriggered: boolean;
   isNoiseTriggered: boolean;
-  setTelemetryData: (data: { impactG?: number; noiseDb?: number | null; batteryLevel?: number | null }) => void;
-  setImpactThreshold: (threshold: number) => void;
+  setTelemetryData: (data: {
+    impactG?: number;
+    motionMs2?: number;
+    noiseDb?: number;
+    batteryLevel?: number | null;
+  }) => void;
+  setImpactThresholdMs2: (val: number) => void;
+  setImpactThreshold: (thresholdG: number) => void;
   setNoiseThreshold: (threshold: number) => void;
   toggleThresholdLock: () => void;
   resetTriggers: () => void;
 }
 
 export const useTelemetryStore = create<TelemetryState>((set, get) => ({
-  currentImpactG: 1.0, // resting gravity until the first accelerometer sample
-  currentNoiseDb: null,
-  impactThresholdG: 3.5, // 3.5G sudden shock/impact
-  noiseThresholdDb: 88, // 88dB sudden collapse/explosion sound
-  isThresholdLocked: true, // Locked by default to prevent pocket touches
+  currentImpactG: 1.0,
+  currentMotionMs2: 0.0,
+  currentNoiseDb: 0,
+  motionHistory: Array(24).fill(0),
+  audioHistory: Array(24).fill(0),
+  impactThresholdMs2: 15, // Matches PulseTrackWeb default (15 m/s²)
+  impactThresholdG: 3.0,
+  noiseThresholdDb: 85, // Matches PulseTrackWeb default (85 dB)
+  isThresholdLocked: true,
   batteryLevel: null,
   isImpactTriggered: false,
   isNoiseTriggered: false,
@@ -34,33 +43,56 @@ export const useTelemetryStore = create<TelemetryState>((set, get) => ({
   setTelemetryData: (data) => {
     const state = get();
     const impactG = data.impactG !== undefined ? data.impactG : state.currentImpactG;
+    const motionMs2 =
+      data.motionMs2 !== undefined
+        ? data.motionMs2
+        : data.impactG !== undefined
+        ? Math.max(0, Math.abs(impactG - 1.0) * 9.81)
+        : state.currentMotionMs2;
     const noiseDb = data.noiseDb !== undefined ? data.noiseDb : state.currentNoiseDb;
     const batteryLevel = data.batteryLevel !== undefined ? data.batteryLevel : state.batteryLevel;
 
+    const nextMotionHist =
+      data.impactG !== undefined || data.motionMs2 !== undefined
+        ? [...state.motionHistory.slice(1), Math.min(100, (motionMs2 / 30) * 100)]
+        : state.motionHistory;
+
+    const nextAudioHist =
+      data.noiseDb !== undefined
+        ? [...state.audioHistory.slice(1), Math.min(100, (noiseDb / 110) * 100)]
+        : state.audioHistory;
+
     set({
       currentImpactG: Number(impactG.toFixed(2)),
-      currentNoiseDb: noiseDb === null ? null : Math.round(noiseDb),
+      currentMotionMs2: Number(motionMs2.toFixed(1)),
+      currentNoiseDb: Math.round(noiseDb),
+      motionHistory: nextMotionHist,
+      audioHistory: nextAudioHist,
       batteryLevel,
-      isImpactTriggered: impactG >= state.impactThresholdG,
-      isNoiseTriggered: noiseDb !== null && noiseDb >= state.noiseThresholdDb,
+      isImpactTriggered: motionMs2 >= state.impactThresholdMs2,
+      isNoiseTriggered: noiseDb >= state.noiseThresholdDb,
     });
   },
 
-  setImpactThreshold: (threshold) => {
+  setImpactThresholdMs2: (val) => {
     if (get().isThresholdLocked) return;
-    set({ impactThresholdG: Number(threshold.toFixed(1)) });
+    const clamped = Math.max(5, Math.min(45, Math.round(val)));
+    set({
+      impactThresholdMs2: clamped,
+      impactThresholdG: Number((1 + clamped / 9.81).toFixed(1)),
+    });
+  },
+
+  setImpactThreshold: (thresholdG) => {
+    if (get().isThresholdLocked) return;
+    set({ impactThresholdG: Number(thresholdG.toFixed(1)) });
   },
 
   setNoiseThreshold: (threshold) => {
     if (get().isThresholdLocked) return;
-    set({ noiseThresholdDb: Math.round(threshold) });
+    set({ noiseThresholdDb: Math.max(40, Math.min(120, Math.round(threshold))) });
   },
 
-  toggleThresholdLock: () => {
-    set((state) => ({ isThresholdLocked: !state.isThresholdLocked }));
-  },
-
-  resetTriggers: () => {
-    set({ isImpactTriggered: false, isNoiseTriggered: false });
-  },
+  toggleThresholdLock: () => set((state) => ({ isThresholdLocked: !state.isThresholdLocked })),
+  resetTriggers: () => set({ isImpactTriggered: false, isNoiseTriggered: false }),
 }));

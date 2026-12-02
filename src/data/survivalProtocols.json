@@ -3,140 +3,284 @@
     "id": "proto-earthquake",
     "category": "earthquake",
     "title": "Earthquake: Drop, Cover, and Hold On",
-    "summary": "Immediate protocol during violent seismic shaking. Do not run outside during shaking.",
+    "summary": "Immediate seismic protection protocol. Source: NDMA India / Red Cross (Verified 2026-11).",
     "criticalSteps": [
-      "DROP to your hands and knees immediately to prevent being knocked down.",
-      "COVER your head and neck under a sturdy table, desk, or against an interior wall.",
-      "HOLD ON to your shelter until shaking stops completely.",
-      "If in bed, stay there, curl face down, and cover your head with a pillow.",
-      "Beware of aftershocks, which often follow within 10 to 60 minutes."
+      "DROP onto your hands and knees immediately before shaking knocks you down.",
+      "COVER your head and neck under a sturdy table or against an interior load-bearing wall.",
+      "HOLD ON until all shaking stops completely, then expect aftershocks.",
+      "Once shaking stops, evacuate calmly via stairs if structural cracks appear."
     ],
     "dos": [
-      "Move away from windows, heavy mirrors, hanging lamps, and tall furniture.",
-      "If outdoors, move to an open area away from power lines, buildings, and sinkholes.",
-      "Turn off gas and main electricity breakers if you smell gas or see sparks."
+      "Stay away from windows, glass partitions, and heavy unsecured shelves.",
+      "If outdoors, move to an open clearing away from power lines and facades."
     ],
     "donts": [
-      "DO NOT use elevators under any circumstances.",
-      "DO NOT stand in a doorway; modern doorways are not reinforced shelters.",
-      "DO NOT run outside while shaking is occurring; falling facade glass is the #1 killer."
+      "Do not use elevators.",
+      "Do not run outside during active shaking (falling glass is the primary hazard)."
     ],
-    "tags": ["earthquake", "seismic", "shaking", "collapse", "rubble", "tremor"]
+    "tags": [
+      "earthquake",
+      "seismic",
+      "shaking",
+      "tremor",
+      "aftershock"
+    ]
   },
   {
     "id": "proto-collapse",
     "category": "collapse",
-    "title": "Structural Collapse & Trapped Victim Protocol",
-    "summary": "Survival tactics when pinned, trapped under concrete rubble, or in void spaces.",
+    "title": "Structural Collapse & Trapped Under Rubble",
+    "summary": "Airway protection and rescue signaling when pinned in debris. Source: NDMA / INSARAG (Verified 2026-11).",
     "criticalSteps": [
-      "Protect your airway: Cover nose and mouth with cloth, shirt, or handkerchief to filter silica dust.",
-      "Conserve oxygen: Slow your breathing. Panic consumes limited pocket air 3x faster.",
-      "Avoid continuous shouting; shout only when you hear search teams or rescue dogs nearby.",
-      "Tap rhythmically on metal pipes, beams, or concrete in sets of 3 (SOS signal: tap-tap-tap).",
-      "Activate PulseTrack BLE Mesh or SOS siren beacon if phone is reachable."
+      "Cover nose and mouth with cloth or shirt to filter concrete silica dust.",
+      "Slow your breathing to conserve oxygen in confined void spaces.",
+      "Tap rhythmically on pipes, rebar, or concrete in sets of 3 (SOS tap pattern).",
+      "Activate PulseTrack 3000Hz acoustic beacon or shout only when search teams are audible."
     ],
     "dos": [
-      "Inspect your immediate surroundings for secondary collapse hazards.",
-      "Keep phone screen brightness at absolute minimum or activate Stealth Mode to preserve battery.",
-      "Bandage active bleeding immediately using torn clothing as a tourniquet or pressure wrap."
+      "Switch PulseTrack to OLED Stealth Mode to preserve battery if no rescuers are nearby.",
+      "Apply direct pressure to any active bleeding using torn fabric."
     ],
     "donts": [
-      "DO NOT ignite matches, lighters, or open flames; gas pockets may ignite.",
-      "DO NOT kick violently against heavy support pillars; you may trigger a roof pancake.",
-      "DO NOT waste your voice shouting continuously when no search sounds are audible."
+      "Do not light matches or lighters; ruptured gas lines may ignite.",
+      "Do not kick or shift heavy debris above you."
     ],
-    "tags": ["trapped", "collapse", "rubble", "void", "silica", "buried", "airway"]
+    "tags": [
+      "collapse",
+      "rubble",
+      "trapped",
+      "buried",
+      "dust",
+      "void"
+    ]
   },
   {
     "id": "proto-flood",
     "category": "flood",
-    "title": "Flash Flood & Tsunami Evacuation",
-    "summary": "Rapid rising water protocol. Water 15cm deep can sweep an adult off their feet.",
+    "title": "Flash Flood & Coastal Surge Evacuation",
+    "summary": "High-ground evacuation and water hazard protocol. Source: NDMA India (Verified 2026-11).",
     "criticalSteps": [
-      "Immediately move to higher ground or upper floor; never stay in basements or subterranean garages.",
-      "Turn off gas and main circuit breakers before water infiltrates the building.",
-      "If trapped in a building, climb to the roof. Do not climb into a closed attic without an exit tool.",
-      "Never drive into floodwaters: Turn Around, Don't Drown. 30cm of moving water floats most cars."
+      "Move immediately to higher floors or elevated ground; avoid basements and underpasses.",
+      "Switch off main electricity breakers and LPG cylinder valves if safe before water enters.",
+      "Never walk through moving water deeper than 15 cm or drive into flooded roads.",
+      "If trapped inside, move to the roof\u2014never an enclosed attic without an exit."
     ],
     "dos": [
-      "Wear life jackets or carry buoyant objects (coolers, sealed empty plastic containers).",
-      "Stay informed via battery-powered emergency radios or PulseTrack offline alerts.",
-      "Signal rescuers with bright colored cloth or flashing phone torch from the rooftop."
+      "Keep drinking water, medicines, and phone in a sealed waterproof pouch.",
+      "Watch for downed power lines in standing water."
     ],
     "donts": [
-      "DO NOT attempt to walk through fast-moving water.",
-      "DO NOT touch downed electrical wires or submerged appliances.",
-      "DO NOT return to your home until authorities confirm structural safety."
+      "Do not touch wet electrical panels or submerged appliances.",
+      "Do not swim across fast-moving flood currents."
     ],
-    "tags": ["flood", "tsunami", "water", "drowning", "rising water", "evacuate"]
+    "tags": [
+      "flood",
+      "monsoon",
+      "tsunami",
+      "water",
+      "landslide",
+      "surge"
+    ]
   },
   {
     "id": "proto-fire",
     "category": "fire",
-    "title": "High-Rise Fire & Smoke Infiltration",
-    "summary": "Smoke inhalation kills faster than flames. Stay low beneath the thermal toxic layer.",
+    "title": "Building Fire & Dense Smoke Escape",
+    "summary": "Low-crawl evacuation and smoke inhalation prevention. Source: Red Cross / NFPA (Verified 2026-11).",
     "criticalSteps": [
-      "Drop to your hands and knees: clean air remains within 30cm of the floor.",
-      "Feel door handles with the back of your hand. If hot, DO NOT open the door.",
-      "If path is clear, evacuate via emergency fire stairwells. Close doors behind you to compartmentalize fire.",
-      "If trapped in a room, seal door cracks and vents with wet towels, sheets, or duct tape."
+      "Crawl low beneath the smoke layer where cleaner, cooler air remains.",
+      "Test closed doors with the back of your hand before opening; if hot, use an alternate route.",
+      "If trapped in a room, seal door gaps with wet towels and signal rescuers from a window.",
+      "If clothes catch fire: Stop, Drop, cover your face, and Roll."
     ],
     "dos": [
-      "Breathe through a wet cotton cloth to cool air and trap soot particles.",
-      "Hang a bright cloth or sheet out the window to signal ladder trucks.",
-      "Call emergency services (112 / 911) and inform them of your exact floor and room number."
+      "Use fire stairs only and close doors behind you to slow fire spread.",
+      "Call 101 (Fire) or 112 once clear of the building."
     ],
     "donts": [
-      "DO NOT use elevators; electrical failure could trap you in the shaft.",
-      "DO NOT break windows unless absolutely necessary; opening windows introduces oxygen and draws smoke.",
-      "DO NOT re-enter a burning building for pets or personal possessions."
+      "Never use elevators during a fire.",
+      "Never re-enter a burning structure for belongings."
     ],
-    "tags": ["fire", "smoke", "high-rise", "burn", "toxic smoke", "stairwell"]
+    "tags": [
+      "fire",
+      "smoke",
+      "burn",
+      "evacuation",
+      "flames",
+      "suffocation"
+    ]
+  },
+  {
+    "id": "proto-bleeding",
+    "category": "medical",
+    "title": "Severe Bleeding & Tourniquet Control",
+    "summary": "Life-threatening hemorrhage control. Source: Red Cross / Stop The Bleed (Verified 2026-11).",
+    "criticalSteps": [
+      "Expose the wound and apply firm, continuous direct pressure with clean cloth or gauze.",
+      "If blood soaks through, add more cloth on top\u2014do not remove the first layer.",
+      "For severe limb bleeding that will not stop, apply a tourniquet 5-7 cm above the wound (never over a joint).",
+      "Tighten until bright red bleeding stops and note the exact time applied."
+    ],
+    "dos": [
+      "Keep the injured person lying flat and warm to reduce shock.",
+      "Call 108 (Ambulance) or 112 immediately."
+    ],
+    "donts": [
+      "Do not remove embedded objects (glass, metal); pack around them instead.",
+      "Do not loosen a properly placed tourniquet before paramedics arrive."
+    ],
+    "tags": [
+      "bleeding",
+      "blood",
+      "hemorrhage",
+      "tourniquet",
+      "wound",
+      "trauma",
+      "cut"
+    ]
+  },
+  {
+    "id": "proto-cpr",
+    "category": "medical",
+    "title": "Unresponsive Casualty & Hands-Only CPR",
+    "summary": "Cardiac arrest response for adults. Source: AHA / Red Cross (Verified 2026-11).",
+    "criticalSteps": [
+      "Check scene safety, tap shoulders firmly, and shout to check responsiveness.",
+      "Call 108 / 112 on speakerphone and ask a bystander for an AED if available.",
+      "Check breathing for no more than 10 seconds. If absent or only gasping, start compressions.",
+      "Push hard and fast in the center of the chest: 5-6 cm deep at 100-120 compressions per minute."
+    ],
+    "dos": [
+      "Allow full chest recoil after every compression.",
+      "Switch rescuers every 2 minutes to prevent fatigue."
+    ],
+    "donts": [
+      "Do not pause compressions for more than 10 seconds.",
+      "Do not give food or water to an unresponsive person."
+    ],
+    "tags": [
+      "cpr",
+      "heart",
+      "cardiac",
+      "unconscious",
+      "breathing",
+      "pulse",
+      "faint"
+    ]
+  },
+  {
+    "id": "proto-snakebite",
+    "category": "medical",
+    "title": "Venomous Snakebite First Aid (India)",
+    "summary": "Immobilization and rapid antivenom transfer. Source: WHO / Ministry of Health India (Verified 2026-11).",
+    "criticalSteps": [
+      "Move the casualty calmly away from the snake; reassure them to keep heart rate low.",
+      "Immobilize the bitten limb with a loose splint at or slightly below heart level.",
+      "Remove rings, watches, and tight clothing before swelling develops.",
+      "Transport immediately to the nearest hospital stocked with polyvalent anti-snake venom (ASV)."
+    ],
+    "dos": [
+      "Note the time of bite and take a safe photo only if the snake is already dead or far away.",
+      "Call 108 Ambulance immediately."
+    ],
+    "donts": [
+      "NEVER cut the wound, suck out venom, or apply tight tourniquets.",
+      "Do not give alcohol, aspirin, or traditional herbal pastes."
+    ],
+    "tags": [
+      "snake",
+      "snakebite",
+      "venom",
+      "bite",
+      "cobra",
+      "viper",
+      "krait"
+    ]
+  },
+  {
+    "id": "proto-heatstroke",
+    "category": "medical",
+    "title": "Heatstroke & Severe Dehydration",
+    "summary": "Rapid cooling for hyperthermia (>40C / confusion). Source: WHO / NDMA (Verified 2026-11).",
+    "criticalSteps": [
+      "Move the person immediately into shade or an air-conditioned space and loosen clothing.",
+      "Cool rapidly: douse with cool water, fan continuously, and place wet cloths on neck, armpits, and groin.",
+      "If fully conscious and not vomiting, give small sips of ORS (Oral Rehydration Solution) or cool water.",
+      "If confused, slurring speech, or unconscious, call 108 / 112\u2014heatstroke is a medical emergency."
+    ],
+    "dos": [
+      "Monitor breathing continuously while cooling.",
+      "Lay the person flat with legs slightly elevated if faint."
+    ],
+    "donts": [
+      "Do not force fluids into a drowsy or unconscious person.",
+      "Do not give caffeine or alcohol."
+    ],
+    "tags": [
+      "heat",
+      "heatstroke",
+      "sunstroke",
+      "dehydration",
+      "ors",
+      "fainting"
+    ]
+  },
+  {
+    "id": "proto-gasleak",
+    "category": "general",
+    "title": "LPG / Chemical Gas Leak Response",
+    "summary": "Ignition prevention and upwind evacuation. Source: NDMA India (Verified 2026-11).",
+    "criticalSteps": [
+      "Do not touch ANY electrical switches, phones, doorbells, or flames inside the leak zone.",
+      "Open doors and windows wide if immediately reachable, and turn off the LPG regulator.",
+      "Evacuate everyone upwind (away from the smell) to open air immediately.",
+      "Call emergency services (112 / 101 / 1906 LPG helpline) only once safely outside."
+    ],
+    "dos": [
+      "Cover nose and mouth with a damp cloth if chemical fumes irritate eyes or throat.",
+      "Alert neighbors verbally as you exit."
+    ],
+    "donts": [
+      "Never switch on exhaust fans or lights to inspect a gas leak.",
+      "Never use a lighter to check for leaks."
+    ],
+    "tags": [
+      "gas",
+      "lpg",
+      "cylinder",
+      "chemical",
+      "leak",
+      "fumes",
+      "explosion"
+    ]
   },
   {
     "id": "proto-hostile",
     "category": "hostile",
-    "title": "Active Threat & Hostile Encounter (Run, Hide, Fight)",
-    "summary": "Tactical survival guidelines during an active shooter, armed assailant, or urban unrest.",
+    "title": "Active Threat: Run, Hide, Protect",
+    "summary": "Personal safety during violent or hostile incidents. Source: Red Cross / Civil Defense (Verified 2026-11).",
     "criticalSteps": [
-      "RUN: If there is an accessible escape path, evacuate immediately. Leave belongings behind.",
-      "HIDE: If escape is impossible, lock and barricade the door with heavy furniture.",
-      "STEALTH: Mute your phone completely, turn off vibration, switch PulseTrack to OLED Stealth Mode.",
-      "FIGHT: As an absolute last resort when your life is in imminent danger, act aggressively to incapacitate the threat."
+      "RUN: If a clear escape route exists, evacuate immediately and leave belongings behind.",
+      "HIDE: If escape is blocked, lock/barricade doors, stay out of sight behind solid cover, and silence your phone.",
+      "Enable PulseTrack OLED Stealth Mode immediately so screen glow, haptics, and sirens stay off.",
+      "Call or text 112 / 100 silently with exact floor and room details only when safe."
     ],
     "dos": [
-      "Stay low, away from windows, doors, and sightlines.",
-      "Spread out if with others; do not huddle together in a cluster.",
-      "Keep hands visible, palms open, and fingers spread when law enforcement arrives."
+      "Keep hands visible and empty when police arrive.",
+      "Help others escape if it does not delay your own exit."
     ],
     "donts": [
-      "DO NOT make sudden movements toward officers or point at them.",
-      "DO NOT make any noise, ringtone, or screen flash while in concealment.",
-      "DO NOT open the door for anyone until official security forces are clearly confirmed."
+      "Do not pull fire alarms unless there is an actual fire.",
+      "Do not leave Stealth Mode off while hiding."
     ],
-    "tags": ["hostile", "shooter", "stealth", "threat", "lockdown", "barricade", "danger"]
-  },
-  {
-    "id": "proto-medical",
-    "category": "medical",
-    "title": "Trauma First Aid: Hemorrhage Control & CPR",
-    "summary": "Stopping severe arterial bleeding and maintaining cardiac perfusion until medics arrive.",
-    "criticalSteps": [
-      "Check responsiveness and breathing: If unresponsive with no normal breathing, begin CPR immediately.",
-      "CPR: Push hard and fast in center of chest (100-120 bpm, 5cm deep) to the beat of 'Stayin' Alive'.",
-      "Arterial Bleeding: Apply direct, hard pressure directly onto the wound with sterile gauze or clean cloth.",
-      "Tourniquet: For catastrophic limb bleeding, place 5-7cm above wound (never over a joint). Tighten windlass until bleeding stops."
-    ],
-    "dos": [
-      "Pack deep penetrating wounds with clean cloth or gauze before applying pressure.",
-      "Keep the victim warm with blankets or clothing to prevent hypothermia and coagulopathy.",
-      "Note the exact time a tourniquet was applied on the patient's forehead (e.g. 'TK 14:30')."
-    ],
-    "donts": [
-      "DO NOT loosen or remove a tourniquet once applied; only hospital surgeons should remove it.",
-      "DO NOT remove embedded foreign objects (knives, glass shards); stabilize them in place.",
-      "DO NOT give food or drink to an unconscious victim or someone needing surgery."
-    ],
-    "tags": ["medical", "first aid", "bleeding", "cpr", "tourniquet", "hemorrhage", "injury", "fracture"]
+    "tags": [
+      "threat",
+      "hostile",
+      "attack",
+      "stealth",
+      "hide",
+      "police",
+      "danger"
+    ]
   }
 ]

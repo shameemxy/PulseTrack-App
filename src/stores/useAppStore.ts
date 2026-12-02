@@ -1,23 +1,23 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { UserProfileMode, AppThemeMode } from '../types';
+import type { AppLanguage, AppThemeMode, NetworkQuality, UserProfileMode } from '../types';
 
-/**
- * App-level preferences only. Identity data (name, blood group, contacts) lives
- * in useProfileStore; the old hardcoded "Alex Mercer" profile is gone.
- *
- * activeProfile (operating mode) is intentionally NOT persisted: the user must
- * choose a mode on the Mode Selection Hub every launch (Phase 2 navigation).
- */
 interface AppState {
   theme: AppThemeMode;
+  language: AppLanguage;
   activeProfile: UserProfileMode;
   isBackgroundMonitoring: boolean;
+  networkQuality: NetworkQuality;
+  duressEnabled: boolean;
+  duressPin: string;
   hasHydrated: boolean;
   setTheme: (theme: AppThemeMode) => void;
+  setLanguage: (lang: AppLanguage) => void;
   setActiveProfile: (profile: UserProfileMode) => void;
   setMonitoringActive: (active: boolean) => void;
+  setNetworkQuality: (q: NetworkQuality) => void;
+  setDuressConfig: (enabled: boolean, pin?: string) => void;
   toggleTheme: () => void;
   setHasHydrated: (value: boolean) => void;
 }
@@ -25,26 +25,40 @@ interface AppState {
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
-      theme: 'dark',
+      theme: 'light', // Default is Light Mode per PRD
+      language: 'English',
       activeProfile: 'default',
       isBackgroundMonitoring: true,
+      networkQuality: 'strong',
+      duressEnabled: false,
+      duressPin: '9999',
       hasHydrated: false,
       setTheme: (theme) => set({ theme }),
-      setActiveProfile: (profile) => set({ activeProfile: profile }),
-      setMonitoringActive: (active) => set({ isBackgroundMonitoring: active }),
+      setLanguage: (language) => set({ language }),
+      setActiveProfile: (activeProfile) => set({ activeProfile }),
+      setMonitoringActive: (isBackgroundMonitoring) => set({ isBackgroundMonitoring }),
+      setNetworkQuality: (networkQuality) => set({ networkQuality }),
+      setDuressConfig: (duressEnabled, pin) =>
+        set((s) => ({
+          duressEnabled,
+          duressPin: pin !== undefined ? pin.replace(/[^0-9]/g, '').slice(0, 4) : s.duressPin,
+        })),
       toggleTheme: () =>
         set((state) => ({
-          theme: state.theme === 'dark' ? 'light' : state.theme === 'light' ? 'oled' : 'dark',
+          theme: state.theme === 'light' ? 'dark' : 'light',
         })),
-      setHasHydrated: (value) => set({ hasHydrated: value }),
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
     }),
     {
-      name: 'pulsetrack.app.v1',
-      version: 1,
+      name: 'pulsetrack.app.v2',
+      version: 2,
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
         theme: state.theme,
+        language: state.language,
         isBackgroundMonitoring: state.isBackgroundMonitoring,
+        duressEnabled: state.duressEnabled,
+        duressPin: state.duressPin,
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);

@@ -1,55 +1,115 @@
-import { splitWriteIncident } from './supabase';
+import { isBackendConfigured } from '../config/env';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
-import { useAppStore } from '../stores/useAppStore';
+import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
 import { useTelemetryStore } from '../stores/useTelemetryStore';
+import { useAppStore } from '../stores/useAppStore';
+import { createFamilyAccess } from './familyToken';
+import { enqueueIncident, flushOutbox } from './outbox';
 import { triggerTier2SmsFallback } from './tier2_sms';
+import { showAndroidLockScreenCard } from './lockScreenCard';
+import type { IncidentWriteJob } from './supabase';
 
-const TIER_1_TIMEOUT_MS = 4000;
+const TIER_1_TIMEOUT_MS = 6500;
 
-export async function executeTier1Alert(): Promise<boolean> {
+export async function executeTier1Alert(reason = 'MANUAL_SOS'): Promise<boolean> {
   const emergencyStore = useEmergencyStore.getState();
-  const appStore = useAppStore.getState();
-  const telemetryStore = useTelemetryStore.getState();
+  const profile = useProfileStore.getState();
+  const telemetry = useTelemetryStore.getState();
+  const app = useAppStore.getState();
 
-  const { coordinates, trappedCount, recordedAudioUri, capturedPhotoUri } = emergencyStore;
-  const { userProfile } = appStore;
-  const { batteryLevel } = telemetryStore;
-
+  const incidentId = emergencyStore.triggerEmergency(reason);
+  const alertShortId = incidentId.slice(0, 8).toUpperCase();
   emergencyStore.setActiveTier('tier1_internet');
+  emergencyStore.setDelivery({ cloud: isBackendConfigured ? 'pending' : 'unavailable' });
 
-  const publicPayload = {
-    user_id: null,
-    latitude: coordinates.latitude,
-    longitude: coordinates.longitude,
-    altitude: coordinates.altitude || 0,
-    battery_pct: batteryLevel,
-    status: 'active' as const,
-    transmission_tier: 'tier1_internet' as const,
-    trapped_count: trappedCount,
+  emergencyStore.addTimelineEvent({
+    label: emergencyStore.hasLocationFix ? 'GPS coordinates attached' : 'GPS fix pending',
+    detail: emergencyStore.hasLocationFix
+      ? `${emergencyStore.coordinates.latitude.toFixed(5)}, ${emergencyStore.coordinates.longitude.toFixed(5)} (±${Math.round(emergencyStore.coordinates.accuracy ?? 0)}m)`
+      : 'Will update once satellite lock completes',
+    source: 'sensor',
+    status: emergencyStore.hasLocationFix ? 'ok' : 'warn',
+  });
+
+  void showAndroidLockScreenCard(alertShortId);
+
+  const contactIds = profile.contacts.length > 0 ? profile.contacts.map((c) => c.id) : ['primary'];
+  const familyAccess = await createFamilyAccess(incidentId, contactIds);
+  const primaryLink = familyAccess[0]?.link ?? null;
+  emergencyStore.setFamilyLink(primaryLink);
+
+  const route = emergencyStore.routeContext;
+
+  const job: IncidentWriteJob = {
+    incidentId,
+    publicRow: {
+      victim_phone: profile.phoneNumber.trim() || null,
+      victim_name: profile.fullName.trim() || NAME_NOT_PROVIDED,
+      latitude: emergencyStore.hasLocationFix ? emergencyStore.coordinates.latitude : null,
+      longitude: emergencyStore.hasLocationFix ? emergencyStore.coordinates.longitude : null,
+      altitude: emergencyStore.hasLocationFix ? (emergencyStore.coordinates.altitude ?? null) : null,
+      accuracy: emergencyStore.hasLocationFix ? (emergencyStore.coordinates.accuracy ?? null) : null,
+      battery_pct: telemetry.batteryLevel,
+      impact_g: telemetry.currentImpactG,
+      audio_db: telemetry.currentNoiseDb,
+      network_state: app.networkQuality,
+      mode: app.activeProfile,
+      trigger_reason: reason.slice(0, 80),
+      transmission_tier: 'tier1_internet',
+      trapped_count: emergencyStore.trappedCount,
+      route_start: route?.startLabel ?? null,
+      route_destination: route?.destinationLabel ?? null,
+      route_planned: route?.plannedRoute ?? null,
+      route_deviated: route?.deviatedRoute ?? null,
+    },
+    privateRow: {
+      victim_name: profile.fullName.trim() || NAME_NOT_PROVIDED,
+      victim_phone: profile.phoneNumber.trim() || null,
+      blood_group: profile.bloodGroup,
+      native_place: profile.nativePlace.trim() || null,
+      medical_notes: profile.medicalNotes.trim() || null,
+      ice_contacts: profile.contacts.map((c) => ({
+        name: c.name,
+        relationship: c.relationship,
+        phone: c.phone,
+      })),
+    },
+    familyLinks: familyAccess.map((f) => f.linkRow),
   };
 
-  const privatePayload = {
-    user_id: null,
-    victim_name: userProfile.fullName,
-    ice_contact_phone: userProfile.iceContactPhone,
-    medical_notes: `${userProfile.bloodType} | ${userProfile.emergencyNotes}`,
-    audio_recording_url: recordedAudioUri,
-    photo_evidence_url: capturedPhotoUri,
-  };
+  await enqueueIncident(job);
 
-  // Promise with race timeout for instant fail-safe degradation
-  const writePromise = splitWriteIncident(publicPayload, privatePayload);
-  const timeoutPromise = new Promise<{ success: boolean; error: string }>((resolve) =>
-    setTimeout(() => resolve({ success: false, error: 'TIMEOUT_TIER_1' }), TIER_1_TIMEOUT_MS)
+  if (!isBackendConfigured) {
+    emergencyStore.setCloudError('Missing Supabase URL or Key in .env');
+    emergencyStore.addTimelineEvent({
+      label: 'Cloud backend unavailable',
+      detail: 'Switching to prepared SMS fallback',
+      source: 'fallback',
+      status: 'warn',
+    });
+    return triggerTier2SmsFallback(primaryLink);
+  }
+
+  const flushPromise = flushOutbox(true);
+  const timeoutPromise = new Promise<{ sent: number; remaining: number; lastError: string | null }>((resolve) =>
+    setTimeout(() => resolve({ sent: 0, remaining: 1, lastError: 'Network timeout — retrying in background' }), TIER_1_TIMEOUT_MS)
   );
 
-  const result = await Promise.race([writePromise, timeoutPromise]);
-
-  if (result.success) {
+  const res = await Promise.race([flushPromise, timeoutPromise]);
+  if (res.sent > 0) {
+    emergencyStore.setDelivery({ cloud: 'ok' });
+    emergencyStore.setCloudError(null);
     return true;
   }
 
-  // Tier 1 Failed or Timed Out -> Immediately trigger Tier 2 SMS
-  console.warn('[PulseTrack] Tier 1 failed or timed out. Triggering Tier 2 SMS Fallback...');
-  return triggerTier2SmsFallback();
+  if (res.lastError) {
+    emergencyStore.setCloudError(res.lastError);
+    emergencyStore.addTimelineEvent({
+      label: 'Cloud sync delayed — queued locally',
+      detail: res.lastError,
+      source: 'cloud',
+      status: 'warn',
+    });
+  }
+  return triggerTier2SmsFallback(primaryLink);
 }

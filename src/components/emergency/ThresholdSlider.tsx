@@ -1,142 +1,110 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { useTelemetryStore } from '../../stores/useTelemetryStore';
-import { useAppStore } from '../../stores/useAppStore';
-import { getThemeColors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
+import { palette, MIN_TOUCH, tabular } from '../../theme/emergency';
 
 export const ThresholdSlider: React.FC = () => {
-  const currentImpactG = useTelemetryStore((state) => state.currentImpactG);
-  const currentNoiseDb = useTelemetryStore((state) => state.currentNoiseDb);
-  const impactThresholdG = useTelemetryStore((state) => state.impactThresholdG);
-  const noiseThresholdDb = useTelemetryStore((state) => state.noiseThresholdDb);
-  const isThresholdLocked = useTelemetryStore((state) => state.isThresholdLocked);
-  const setImpactThreshold = useTelemetryStore((state) => state.setImpactThreshold);
-  const setNoiseThreshold = useTelemetryStore((state) => state.setNoiseThreshold);
-  const toggleThresholdLock = useTelemetryStore((state) => state.toggleThresholdLock);
-
-  const theme = useAppStore((state) => state.theme);
-  const colors = getThemeColors(theme);
-
-  const handleToggleLock = () => {
-    Haptics.selectionAsync();
-    toggleThresholdLock();
-  };
-
-  const adjustImpact = (delta: number) => {
-    if (isThresholdLocked) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const next = Math.max(1.5, Math.min(8.0, impactThresholdG + delta));
-    setImpactThreshold(next);
-  };
-
-  const adjustNoise = (delta: number) => {
-    if (isThresholdLocked) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const next = Math.max(60, Math.min(120, noiseThresholdDb + delta));
-    setNoiseThreshold(next);
-  };
+  const impactThresholdG = useTelemetryStore((s) => s.impactThresholdG);
+  const noiseThresholdDb = useTelemetryStore((s) => s.noiseThresholdDb);
+  const currentImpactG = useTelemetryStore((s) => s.currentImpactG);
+  const currentNoiseDb = useTelemetryStore((s) => s.currentNoiseDb);
+  const isThresholdLocked = useTelemetryStore((s) => s.isThresholdLocked);
+  const setImpactThreshold = useTelemetryStore((s) => s.setImpactThreshold);
+  const setNoiseThreshold = useTelemetryStore((s) => s.setNoiseThreshold);
+  const toggleThresholdLock = useTelemetryStore((s) => s.toggleThresholdLock);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.card}>
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <MaterialCommunityIcons name="tune-vertical" size={18} color={colors.textSecondary} />
-          <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Sensor Trigger Thresholds
-          </Text>
+        <View style={styles.titleRow}>
+          <MaterialCommunityIcons name="tune-variant" size={18} color={palette.textSecondary} />
+          <Text style={styles.title}>Sensor Trigger Thresholds</Text>
         </View>
-
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={handleToggleLock}
-          style={[
-            styles.lockButton,
+        <Pressable
+          onPress={toggleThresholdLock}
+          accessibilityRole="button"
+          accessibilityLabel={isThresholdLocked ? 'Unlock thresholds' : 'Lock thresholds'}
+          style={({ pressed }) => [
+            styles.lockPill,
             {
-              backgroundColor: isThresholdLocked ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-              borderColor: isThresholdLocked ? colors.accentRed : colors.accentGreen,
+              borderColor: isThresholdLocked ? palette.crimson : palette.emerald,
+              backgroundColor: isThresholdLocked ? palette.crimsonSoft : palette.emeraldSoft,
             },
+            pressed && { opacity: 0.75 },
           ]}
         >
           <MaterialCommunityIcons
-            name={isThresholdLocked ? 'lock' : 'lock-open-variant'}
+            name={isThresholdLocked ? 'lock-outline' : 'lock-open-outline'}
             size={14}
-            color={isThresholdLocked ? colors.accentRed : colors.accentGreen}
+            color={isThresholdLocked ? palette.crimson : palette.emerald}
           />
           <Text
             style={[
               styles.lockText,
-              { color: isThresholdLocked ? colors.accentRed : colors.accentGreen },
+              { color: isThresholdLocked ? palette.crimson : palette.emerald },
             ]}
           >
-            {isThresholdLocked ? 'LOCKED (POCKET SAFE)' : 'UNLOCKED'}
+            {isThresholdLocked ? 'LOCKED' : 'UNLOCKED'}
           </Text>
-        </TouchableOpacity>
+        </Pressable>
       </View>
 
-      {/* Impact G Trigger */}
-      <View style={styles.row}>
-        <View style={styles.labelCol}>
-          <Text style={[styles.sensorLabel, { color: colors.textPrimary }]}>
-            💥 Structural Impact
-          </Text>
-          <Text style={[styles.sensorSub, { color: colors.textMuted }]}>
-            Live: {currentImpactG.toFixed(2)} G
-          </Text>
-        </View>
+      <View style={styles.divider} />
 
-        <View style={styles.controlRow}>
-          <TouchableOpacity
+      <View style={styles.row}>
+        <View style={styles.rowLeft}>
+          <Text style={styles.rowLabel}>Structural Impact</Text>
+          <Text style={[styles.rowSub, tabular]}>Live: {currentImpactG.toFixed(2)} G</Text>
+        </View>
+        <View style={styles.stepper}>
+          <Pressable
             disabled={isThresholdLocked}
-            onPress={() => adjustImpact(-0.5)}
-            style={[styles.stepBtn, { opacity: isThresholdLocked ? 0.35 : 1, borderColor: colors.cardBorder }]}
+            onPress={() => setImpactThreshold(Math.max(1.5, impactThresholdG - 0.5))}
+            style={[styles.stepBtn, isThresholdLocked && styles.disabled]}
           >
-            <Text style={[styles.stepBtnText, { color: colors.textPrimary }]}>-</Text>
-          </TouchableOpacity>
-          <Text style={[styles.valueText, { color: colors.accentYellow }]}>
+            <MaterialCommunityIcons name="minus" size={18} color={palette.textPrimary} />
+          </Pressable>
+          <Text style={[styles.valueText, tabular, { color: palette.amber }]}>
             {impactThresholdG.toFixed(1)} G
           </Text>
-          <TouchableOpacity
+          <Pressable
             disabled={isThresholdLocked}
-            onPress={() => adjustImpact(0.5)}
-            style={[styles.stepBtn, { opacity: isThresholdLocked ? 0.35 : 1, borderColor: colors.cardBorder }]}
+            onPress={() => setImpactThreshold(Math.min(8.0, impactThresholdG + 0.5))}
+            style={[styles.stepBtn, isThresholdLocked && styles.disabled]}
           >
-            <Text style={[styles.stepBtnText, { color: colors.textPrimary }]}>+</Text>
-          </TouchableOpacity>
+            <MaterialCommunityIcons name="plus" size={18} color={palette.textPrimary} />
+          </Pressable>
         </View>
       </View>
 
-      {/* Noise dB Trigger */}
+      <View style={styles.divider} />
+
       <View style={styles.row}>
-        <View style={styles.labelCol}>
-          <Text style={[styles.sensorLabel, { color: colors.textPrimary }]}>
-            🔊 Collapse Acoustic
-          </Text>
-          <Text style={[styles.sensorSub, { color: colors.textMuted }]}>
-            Live: {currentNoiseDb} dB
+        <View style={styles.rowLeft}>
+          <Text style={styles.rowLabel}>Collapse Acoustic</Text>
+          <Text style={[styles.rowSub, tabular]}>
+            Live: {currentNoiseDb !== null ? `${currentNoiseDb} dB` : 'Mic standby'}
           </Text>
         </View>
-
-        <View style={styles.controlRow}>
-          <TouchableOpacity
+        <View style={styles.stepper}>
+          <Pressable
             disabled={isThresholdLocked}
-            onPress={() => adjustNoise(-5)}
-            style={[styles.stepBtn, { opacity: isThresholdLocked ? 0.35 : 1, borderColor: colors.cardBorder }]}
+            onPress={() => setNoiseThreshold(Math.max(60, noiseThresholdDb - 5))}
+            style={[styles.stepBtn, isThresholdLocked && styles.disabled]}
           >
-            <Text style={[styles.stepBtnText, { color: colors.textPrimary }]}>-</Text>
-          </TouchableOpacity>
-          <Text style={[styles.valueText, { color: colors.accentCyan }]}>
+            <MaterialCommunityIcons name="minus" size={18} color={palette.textPrimary} />
+          </Pressable>
+          <Text style={[styles.valueText, tabular, { color: palette.cyan }]}>
             {noiseThresholdDb} dB
           </Text>
-          <TouchableOpacity
+          <Pressable
             disabled={isThresholdLocked}
-            onPress={() => adjustNoise(5)}
-            style={[styles.stepBtn, { opacity: isThresholdLocked ? 0.35 : 1, borderColor: colors.cardBorder }]}
+            onPress={() => setNoiseThreshold(Math.min(120, noiseThresholdDb + 5))}
+            style={[styles.stepBtn, isThresholdLocked && styles.disabled]}
           >
-            <Text style={[styles.stepBtnText, { color: colors.textPrimary }]}>+</Text>
-          </TouchableOpacity>
+            <MaterialCommunityIcons name="plus" size={18} color={palette.textPrimary} />
+          </Pressable>
         </View>
       </View>
     </View>
@@ -144,82 +112,69 @@ export const ThresholdSlider: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingVertical: 2,
+  card: {
+    backgroundColor: palette.surface,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.hairlineStrong,
+    padding: 14,
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  headerLeft: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    flexShrink: 1,
   },
   title: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
+    color: palette.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
   },
-  lockButton: {
+  lockPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 8,
     borderWidth: 1,
   },
   lockText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 2,
-    fontWeight: typography.weights.bold,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: palette.hairline,
+    marginVertical: 12,
   },
   row: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(100, 116, 139, 0.15)',
+    gap: 12,
   },
-  labelCol: {
-    flex: 1,
-  },
-  sensorLabel: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs + 1,
-    fontWeight: typography.weights.semiBold,
-  },
-  sensorSub: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 1,
-    marginTop: 2,
-  },
-  controlRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
+  rowLeft: { flex: 1 },
+  rowLabel: { color: palette.textPrimary, fontSize: 14, fontWeight: '600' },
+  rowSub: { color: palette.textMuted, fontSize: 12, marginTop: 2 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stepBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
+    width: MIN_TOUCH - 10,
+    height: MIN_TOUCH - 10,
+    borderRadius: 10,
+    backgroundColor: palette.surfaceRaised,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.hairlineStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  valueText: {
-    fontFamily: typography.variants.monoTelemetry.fontFamily,
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-    minWidth: 54,
-    textAlign: 'center',
-  },
+  disabled: { opacity: 0.35 },
+  valueText: { fontSize: 14, fontWeight: '700', minWidth: 50, textAlign: 'center' },
 });

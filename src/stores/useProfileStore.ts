@@ -7,7 +7,6 @@ import type { BloodGroup, EmergencyContact } from '../types';
 export const MAX_CONTACTS = 5;
 export const NAME_NOT_PROVIDED = 'Name not provided';
 
-/** Strips spaces, dashes and brackets. Result must be 5-15 digits, optional leading +. */
 export function normalizePhone(input: string): string | null {
   const cleaned = input.replace(/[\s\-().]/g, '');
   return /^\+?[0-9]{5,15}$/.test(cleaned) ? cleaned : null;
@@ -17,24 +16,30 @@ export type ContactInput = { name: string; relationship: string; phone: string }
 export type ContactResult = { ok: true; contact: EmergencyContact } | { ok: false; error: string };
 
 interface ProfileState {
+  phoneNumber: string;
   fullName: string;
   bloodGroup: BloodGroup | null;
+  nativePlace: string;
   medicalNotes: string;
   contacts: EmergencyContact[];
 
   onboardingCompleted: boolean;
   briefingSeen: boolean;
 
-  /** Bumped on every user edit; the outbox syncs when revision > syncedRevision. */
   profileRevision: number;
   syncedRevision: number;
   hasHydrated: boolean;
 
-  setProfile: (patch: Partial<Pick<ProfileState, 'fullName' | 'bloodGroup' | 'medicalNotes'>>) => void;
+  setProfile: (
+    patch: Partial<
+      Pick<ProfileState, 'phoneNumber' | 'fullName' | 'bloodGroup' | 'nativePlace' | 'medicalNotes'>
+    >
+  ) => void;
   addContact: (input: ContactInput) => ContactResult;
   updateContact: (id: string, input: ContactInput) => ContactResult;
   removeContact: (id: string) => void;
   completeOnboarding: () => void;
+  resetSession: () => void;
   setBriefingSeen: () => void;
   markSynced: (revision: number) => void;
   setHasHydrated: (value: boolean) => void;
@@ -47,7 +52,7 @@ function validateContact(input: ContactInput): { ok: true; value: ContactInput }
   }
   const phone = normalizePhone(input.phone);
   if (!phone) {
-    return { ok: false, error: 'Enter a valid phone number, 5 to 15 digits. Include the country code with a leading +.' };
+    return { ok: false, error: 'Enter a valid phone number (5 to 15 digits, optional leading +).' };
   }
   const relationship = input.relationship.trim().slice(0, 40);
   return { ok: true, value: { name, relationship, phone } };
@@ -56,8 +61,10 @@ function validateContact(input: ContactInput): { ok: true; value: ContactInput }
 export const useProfileStore = create<ProfileState>()(
   persist(
     (set, get) => ({
+      phoneNumber: '',
       fullName: '',
       bloodGroup: null,
+      nativePlace: '',
       medicalNotes: '',
       contacts: [],
       onboardingCompleted: false,
@@ -69,7 +76,9 @@ export const useProfileStore = create<ProfileState>()(
       setProfile: (patch) =>
         set((state) => ({
           ...patch,
+          phoneNumber: (patch.phoneNumber ?? state.phoneNumber).slice(0, 24),
           fullName: (patch.fullName ?? state.fullName).slice(0, 80),
+          nativePlace: (patch.nativePlace ?? state.nativePlace).slice(0, 80),
           medicalNotes: (patch.medicalNotes ?? state.medicalNotes).slice(0, 500),
           profileRevision: state.profileRevision + 1,
         })),
@@ -114,18 +123,21 @@ export const useProfileStore = create<ProfileState>()(
         })),
 
       completeOnboarding: () => set({ onboardingCompleted: true }),
+      resetSession: () => set({ onboardingCompleted: false, briefingSeen: true }),
       setBriefingSeen: () => set({ briefingSeen: true }),
       markSynced: (revision) =>
         set((state) => ({ syncedRevision: Math.max(state.syncedRevision, revision) })),
-      setHasHydrated: (value) => set({ hasHydrated: value }),
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
     }),
     {
-      name: 'pulsetrack.profile.v1',
-      version: 1,
+      name: 'pulsetrack.profile.v2',
+      version: 2,
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
+        phoneNumber: state.phoneNumber,
         fullName: state.fullName,
         bloodGroup: state.bloodGroup,
+        nativePlace: state.nativePlace,
         medicalNotes: state.medicalNotes,
         contacts: state.contacts,
         onboardingCompleted: state.onboardingCompleted,

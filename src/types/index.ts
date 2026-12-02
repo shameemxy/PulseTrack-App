@@ -4,6 +4,10 @@ export type UserProfileMode = 'default' | 'travel_solo' | 'travel_multiple' | 'd
 
 export type AppThemeMode = 'light' | 'dark' | 'oled';
 
+export type AppLanguage = 'English' | 'Hindi' | 'Kannada';
+
+export type NetworkQuality = 'strong' | 'weak' | 'offline';
+
 export type MediaWorkflowState = 'idle' | 'recording' | 'compressing' | 'uploading' | 'sent' | 'error';
 
 export type IncidentStatus = 'active' | 'acknowledged' | 'rescued' | 'resolved';
@@ -14,7 +18,6 @@ export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-'
 
 export const BLOOD_GROUPS: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
-/** State of one delivery channel for the live receipts shown to the victim. */
 export type DeliveryChannelState =
   | 'idle'
   | 'pending'
@@ -36,18 +39,46 @@ export interface GeoCoordinates {
   timestamp: number;
 }
 
-/** Locally persisted, user-entered emergency contact. */
-export interface EmergencyContact {
-  id: string; // uuid v4, also the primary key in public.emergency_contacts
-  name: string;
-  relationship: string;
-  phone: string; // digits with optional leading +, 5-15 digits
+export interface LatLngPoint {
+  latitude: number;
+  longitude: number;
 }
 
-/** Row shape of public.incidents_public (live schema, Phase 1A migration). */
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  relationship: string;
+  phone: string;
+}
+
+export interface DispatchedHelpline {
+  id: string;
+  incident_id: string;
+  service_name: string;
+  service_type: string;
+  phone: string | null;
+  address: string | null;
+  distance_km: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  message: string | null;
+  created_at: string;
+}
+
+export interface NearbyPin {
+  id: string;
+  latitude: number;
+  longitude: number;
+  status: string;
+  mode: string;
+  created_at: string;
+}
+
 export interface IncidentPublic {
   id: string;
   user_id: string;
+  victim_phone: string | null;
+  victim_name: string | null;
   latitude: number | null;
   longitude: number | null;
   altitude: number | null;
@@ -55,11 +86,17 @@ export interface IncidentPublic {
   battery_pct: number | null;
   impact_g: number | null;
   audio_db: number | null;
+  network_state: string | null;
+  duress_flag: boolean;
   mode: UserProfileMode;
   trigger_reason: string | null;
   status: IncidentStatus;
   transmission_tier: Exclude<FailSafeTier, 'idle'>;
   trapped_count: number;
+  route_start: string | null;
+  route_destination: string | null;
+  route_planned: LatLngPoint[] | null;
+  route_deviated: LatLngPoint[] | null;
   claim_version: number;
   claimed_by_ai: string | null;
   acknowledged_by: string | null;
@@ -70,31 +107,35 @@ export interface IncidentPublic {
   updated_at: string;
 }
 
-/** Row shape of public.incidents_private. */
 export interface IncidentPrivate {
   incident_id: string;
   user_id: string;
   victim_name: string;
+  victim_phone: string | null;
   blood_group: string | null;
+  native_place: string | null;
   medical_notes: string | null;
   ice_contacts: { name: string; relationship: string; phone: string }[];
   ai_status: 'pending' | 'processing' | 'complete' | 'failed';
   ai_summary: string | null;
   ai_priority: TriagePriority | null;
+  ai_priority_score: number | null;
   locked_at: string | null;
   created_at: string;
 }
 
-/** Row shape of public.incident_media. */
 export interface IncidentMedia {
   id: string;
   incident_id: string;
   user_id: string;
   kind: 'audio' | 'video' | 'photo';
+  category: 'auto_sos' | 'extra_photo' | 'extra_voice' | 'scene_video';
   storage_path: string;
   mime_type: string | null;
   duration_ms: number | null;
   transcript: string | null;
+  translated_transcript: string | null;
+  ai_caption: string | null;
   transcript_status: 'pending' | 'processing' | 'complete' | 'failed' | 'not_applicable';
   captured_at: string;
   storage_removed_at: string | null;
@@ -130,4 +171,17 @@ export interface SurvivalProtocol {
   dos: string[];
   donts: string[];
   tags: string[];
+}
+
+export type TimelineEventSource = 'sensor' | 'user' | 'cloud' | 'media' | 'responder' | 'fallback';
+export type TimelineEventStatus = 'ok' | 'warn' | 'error' | 'info';
+
+export interface TimelineEvent {
+  id: string;
+  timestamp: number;
+  label: string;
+  detail?: string;
+  source: TimelineEventSource;
+  status: TimelineEventStatus;
+  confidence?: number;
 }

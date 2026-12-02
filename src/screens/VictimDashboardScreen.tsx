@@ -1,284 +1,659 @@
-import React from 'react';
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  Alert,
+  Share,
+  Linking,
+  Modal,
+  TextInput,
+  Platform,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { BentoBox } from '../components/common/BentoBox';
-import { StatusBadge } from '../components/common/StatusBadge';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MediaStateMachine } from '../components/emergency/MediaStateMachine';
-import { StealthToggle } from '../components/emergency/StealthToggle';
-import { ThresholdSlider } from '../components/emergency/ThresholdSlider';
+import { IncidentTimelineCard } from '../components/emergency/IncidentTimelineCard';
 import { ZoneMap } from '../components/safe/ZoneMap';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { useAppStore } from '../stores/useAppStore';
+import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
+import { useTelemetryStore } from '../stores/useTelemetryStore';
 import { audioSirenService } from '../services/audioSiren';
-import { getThemeColors } from '../theme/colors';
-import { typography } from '../theme/typography';
+import { enqueueResolve, flushOutbox } from '../services/outbox';
+import { triggerTier2SmsFallback } from '../services/tier2_sms';
+import {
+  supabase,
+  fetchDispatchedHelplines,
+  flagDuressRemote,
+} from '../services/supabase';
+import { dismissAndroidLockScreenCard } from '../services/lockScreenCard';
+import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../theme/design';
+import { tr } from '../i18n/translations';
+import type { DeliveryChannelState, DispatchedHelpline, IncidentStatus } from '../types';
+import type { RootStackParamList } from '../navigation/RootNavigator';
+
+type Nav = NativeStackNavigationProp<RootStackParamList, 'VictimDashboard'>;
 
 export const VictimDashboardScreen: React.FC = () => {
-  const navigation = useNavigation<any>();
-  const isEmergencyActive = useEmergencyStore((state) => state.isEmergencyActive);
-  const activeAlertId = useEmergencyStore((state) => state.activeAlertId);
-  const activeTier = useEmergencyStore((state) => state.activeTier);
-  const isStealthMode = useEmergencyStore((state) => state.isStealthMode);
-  const isSirenRinging = useEmergencyStore((state) => state.isSirenRinging);
-  const resolveEmergency = useEmergencyStore((state) => state.resolveEmergency);
-  const coordinates = useEmergencyStore((state) => state.coordinates);
+  const navigation = useNavigation<Nav>();
+  const theme = useAppStore((s) => s.theme);
+  const language = useAppStore((s) => s.language);
+  const networkQuality = useAppStore((s) => s.networkQuality);
+  const duressEnabled = useAppStore((s) => s.duressEnabled);
+  const duressPin = useAppStore((s) => s.duressPin);
 
-  const theme = useAppStore((state) => state.theme);
-  const colors = getThemeColors(theme);
+  const activeIncidentId = useEmergencyStore((s) => s.activeIncidentId);
+  const activeAlertId = useEmergencyStore((s) => s.activeAlertId);
+  const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
+  const setStealthMode = useEmergencyStore((s) => s.setStealthMode);
+  const isSirenRinging = useEmergencyStore((s) => s.isSirenRinging);
+  const familyLink = useEmergencyStore((s) => s.familyLink);
+  const cloudError = useEmergencyStore((s) => s.cloudError);
+  const delivery = useEmergencyStore((s) => s.delivery);
+  const incomingHelplines = useEmergencyStore((s) => s.incomingHelplines);
+  const setIncomingHelplines = useEmergencyStore((s) => s.setIncomingHelplines);
+  const addIncomingHelpline = useEmergencyStore((s) => s.addIncomingHelpline);
+  const responderStatus = useEmergencyStore((s) => s.responderStatus);
+  const responderAcknowledgedAt = useEmergencyStore((s) => s.responderAcknowledgedAt);
+  const setResponderStatus = useEmergencyStore((s) => s.setResponderStatus);
+  const resolveEmergency = useEmergencyStore((s) => s.resolveEmergency);
+  const activateDuressSilent = useEmergencyStore((s) => s.activateDuressSilent);
 
-  const handleToggleSiren = () => {
-    if (isStealthMode) {
-      Alert.alert('Inhibited', 'Cannot activate loudspeaker while Stealth Mode is active.');
-      return;
+  const fullName = useProfileStore((s) => s.fullName);
+  const phoneNumber = useProfileStore((s) => s.phoneNumber);
+  const bloodGroup = useProfileStore((s) => s.bloodGroup);
+  const nativePlace = useProfileStore((s) => s.nativePlace);
+  const medicalNotes = useProfileStore((s) => s.medicalNotes);
+  const contacts = useProfileStore((s) => s.contacts);
+  const batteryLevel = useTelemetryStore((s) => s.batteryLevel);
+
+  const t = getDesignTokens(theme, isStealthMode);
+
+  const lastCancelTapRef = useRef<number>(0);
+  const [tapHint, setTapHint] = useState(false);
+  const [duressModalOpen, setDuressModalOpen] = useState(false);
+  const [pinEntry, setPinEntry] = useState('');
+
+  // Two-Way Sync: Live Responder Acknowledgement + Incoming Helplines from Command Center
+  useEffect(() => {
+    if (!activeIncidentId) return;
+
+    const syncResponderState = async () => {
+      try {
+        const { data } = await supabase
+          .from('incidents_public')
+          .select('status, acknowledged_at, rescued_at')
+          .eq('id', activeIncidentId)
+          .maybeSingle();
+
+        if (data?.status) {
+          const st = data.status as IncidentStatus;
+          setResponderStatus(st, data.acknowledged_at, data.rescued_at);
+          if (st === 'rescued' || st === 'resolved') {
+            void audioSirenService.stopSiren();
+          }
+        }
+      } catch {
+        /* ignore offline poll */
+      }
+    };
+
+    void syncResponderState();
+    void fetchDispatchedHelplines(activeIncidentId).then(setIncomingHelplines);
+
+    const channel = supabase
+      .channel(`victim_twoway_${activeIncidentId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'incidents_public',
+          filter: `id=eq.${activeIncidentId}`,
+        },
+        (payload) => {
+          const row = payload.new as {
+            status?: IncidentStatus;
+            acknowledged_at?: string | null;
+            rescued_at?: string | null;
+          };
+          if (row?.status) {
+            setResponderStatus(row.status, row.acknowledged_at, row.rescued_at);
+            if (row.status === 'rescued' || row.status === 'resolved') {
+              void audioSirenService.stopSiren();
+            }
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'incident_dispatches',
+          filter: `incident_id=eq.${activeIncidentId}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            addIncomingHelpline(payload.new as DispatchedHelpline);
+          }
+        }
+      )
+      .subscribe();
+
+    const poll = setInterval(() => {
+      void syncResponderState();
+      void fetchDispatchedHelplines(activeIncidentId).then(setIncomingHelplines);
+    }, 10_000);
+
+    return () => {
+      clearInterval(poll);
+      void supabase.removeChannel(channel);
+    };
+  }, [activeIncidentId, setIncomingHelplines, addIncomingHelpline, setResponderStatus]);
+
+  const finishNormalResolve = async () => {
+    await audioSirenService.stopSiren();
+    await dismissAndroidLockScreenCard();
+    if (activeIncidentId) {
+      await enqueueResolve(activeIncidentId);
+      void flushOutbox(true);
     }
-    if (isSirenRinging) {
-      audioSirenService.stopSiren();
+    resolveEmergency();
+    navigation.reset({ index: 0, routes: [{ name: 'ModeHub' }] });
+  };
+
+  const handleDoubleTapCancel = () => {
+    const now = Date.now();
+    if (now - lastCancelTapRef.current < 900) {
+      setTapHint(false);
+      if (duressEnabled) {
+        setPinEntry('');
+        setDuressModalOpen(true);
+      } else {
+        void finishNormalResolve();
+      }
     } else {
-      audioSirenService.startSiren();
+      lastCancelTapRef.current = now;
+      setTapHint(true);
+      setTimeout(() => setTapHint(false), 1800);
     }
   };
 
-  const handleResolveAlert = () => {
-    Alert.alert(
-      'Resolve Emergency?',
-      'Are you safe? This will deactivate the 3000Hz acoustic siren and stop emergency mesh beacon transmissions.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'I Am Safe (Resolve)',
-          style: 'destructive',
-          onPress: () => {
-            audioSirenService.stopSiren();
-            resolveEmergency();
-            navigation.navigate('Home');
-          },
-        },
-      ]
-    );
+  const handleConfirmPin = async () => {
+    setDuressModalOpen(false);
+    if (pinEntry === duressPin && activeIncidentId) {
+      await audioSirenService.stopSiren();
+      await dismissAndroidLockScreenCard();
+      void flagDuressRemote(activeIncidentId);
+      activateDuressSilent();
+      navigation.reset({ index: 0, routes: [{ name: 'ModeHub' }] });
+      return;
+    }
+    await finishNormalResolve();
+  };
+
+  const toggleStealth = () => {
+    const next = !isStealthMode;
+    if (next) void audioSirenService.stopSiren();
+    setStealthMode(next);
+  };
+
+  const toggleSiren = () => {
+    if (isStealthMode) {
+      Alert.alert('Stealth Active', 'Disable Stealth Mode to sound the siren.');
+      return;
+    }
+    if (isSirenRinging) void audioSirenService.stopSiren();
+    else void audioSirenService.startSiren();
+  };
+
+  const handleShareLink = async () => {
+    if (!familyLink) return;
+    try {
+      await Share.share({
+        message: `URGENT PulseTrack Live Emergency Tracking: ${familyLink}`,
+      });
+    } catch {
+      /* cancelled */
+    }
+  };
+
+  const receiptBadge = (st: DeliveryChannelState) => {
+    if (st === 'ok') return { text: 'DELIVERED', fg: t.emerald, bg: t.emeraldSoft };
+    if (st === 'pending') return { text: 'SYNCING', fg: t.amber, bg: t.amberSoft };
+    if (st === 'failed') return { text: 'FAILED', fg: t.crimson, bg: t.crimsonSoft };
+    return { text: 'STANDBY', fg: t.textMuted, bg: t.cardInner };
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Header Bar */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={[styles.backBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.cardBorder }]}
+    <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+      <View style={styles.topBar}>
+        <View style={styles.flex}>
+          <Text
+            style={[
+              styles.beaconTag,
+              {
+                color:
+                  responderStatus === 'rescued' || responderStatus === 'resolved'
+                    ? t.emerald
+                    : responderStatus === 'acknowledged'
+                    ? t.amber
+                    : t.crimson,
+              },
+            ]}
           >
-            <MaterialCommunityIcons name="arrow-left" size={20} color={colors.textPrimary} />
-          </TouchableOpacity>
-
-          <View style={styles.headerTitleContainer}>
-            <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-              Victim Emergency Console
-            </Text>
-            <Text style={[styles.alertId, { color: colors.accentRed }]}>
-              {activeAlertId || 'BROADCAST ACTIVE'}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            onPress={handleResolveAlert}
-            style={[styles.resolveBtn, { backgroundColor: colors.accentGreenSoft, borderColor: colors.accentGreen }]}
-          >
-            <Text style={[styles.resolveBtnText, { color: colors.accentGreen }]}>I'M SAFE</Text>
-          </TouchableOpacity>
+            {responderStatus === 'rescued'
+              ? 'RESCUE CONFIRMED'
+              : responderStatus === 'acknowledged'
+              ? 'RESPONDER EN ROUTE'
+              : tr(language, 'beaconActive').toUpperCase()}
+          </Text>
+          <Text style={[styles.alertTitle, tabular, { color: t.textPrimary }]}>
+            {phoneNumber || activeAlertId || 'LIVE SOS'}
+          </Text>
         </View>
-
-        {/* Tier & Stealth Status Bar */}
-        <View style={styles.statusRow}>
-          <StatusBadge tier={activeTier} isStealth={isStealthMode} />
-          <View style={styles.gpsBadge}>
-            <MaterialCommunityIcons name="crosshairs-gps" size={14} color={colors.accentCyan} />
-            <Text style={[styles.gpsText, { color: colors.textSecondary }]}>
-              {coordinates.latitude.toFixed(4)}, {coordinates.longitude.toFixed(4)}
-            </Text>
-          </View>
+        <View style={[styles.metaChip, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <Text style={[styles.metaText, tabular, { color: t.textSecondary }]}>
+            {batteryLevel !== null ? `${batteryLevel}%` : '--'} · {networkQuality.toUpperCase()}
+          </Text>
         </View>
+      </View>
 
-        {/* Stealth Mode Toggle Bento */}
-        <BentoBox span={2}>
-          <StealthToggle />
-        </BentoBox>
-
-        {/* 3000Hz Loudspeaker Siren Control Bento */}
-        <BentoBox
-          title="3000Hz Acoustic Beacon"
-          subtitle="Forces audio through primary loudspeaker"
-          icon={<MaterialCommunityIcons name="volume-high" size={20} color={colors.accentRed} />}
-          span={2}
-        >
-          <View style={styles.sirenRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sirenStateText, { color: isSirenRinging ? colors.accentRed : colors.textSecondary }]}>
-                {isStealthMode
-                  ? 'MUTED BY STEALTH PROTOCOL'
-                  : isSirenRinging
-                  ? 'SIREN BLASTING (MAX GAIN)'
-                  : 'Siren Standby'}
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {/* Two-Way Responder Acknowledgement Banner */}
+        {responderStatus === 'acknowledged' ? (
+          <View style={[styles.ackBanner, { backgroundColor: t.amberSoft }]}>
+            <MaterialCommunityIcons name="account-check-outline" size={24} color={t.amber} />
+            <View style={styles.flex}>
+              <Text style={[styles.ackTitle, { color: t.amber }]}>
+                RESPONDER EN ROUTE — SOS ACKNOWLEDGED
               </Text>
-              <Text style={[styles.sirenDesc, { color: colors.textMuted }]}>
-                {isSirenRinging
-                  ? 'Acoustic pulse penetrating concrete rubble for search teams.'
-                  : 'Tap to trigger high-pitch location sound.'}
+              <Text style={[styles.ackSub, { color: t.textPrimary }]}>
+                Command Center confirmed your alert
+                {responderAcknowledgedAt
+                  ? ` at ${new Date(responderAcknowledgedAt).toLocaleTimeString()}`
+                  : ''}
+                . Stay calm and keep your phone accessible.
               </Text>
             </View>
-
-            <TouchableOpacity
-              onPress={handleToggleSiren}
-              disabled={isStealthMode}
-              style={[
-                styles.sirenToggleBtn,
-                {
-                  backgroundColor: isStealthMode
-                    ? colors.surfaceSubtle
-                    : isSirenRinging
-                    ? colors.accentRed
-                    : colors.surfaceSubtle,
-                  borderColor: isSirenRinging ? colors.accentRed : colors.cardBorder,
-                  opacity: isStealthMode ? 0.4 : 1,
-                },
-              ]}
-            >
-              <MaterialCommunityIcons
-                name={isSirenRinging ? 'volume-off' : 'volume-high'}
-                size={22}
-                color={isSirenRinging ? '#FFFFFF' : colors.textPrimary}
-              />
-              <Text
-                style={[
-                  styles.sirenToggleText,
-                  { color: isSirenRinging ? '#FFFFFF' : colors.textPrimary },
-                ]}
-              >
-                {isSirenRinging ? 'MUTE SIREN' : 'SOUND SIREN'}
-              </Text>
-            </TouchableOpacity>
           </View>
-        </BentoBox>
+        ) : responderStatus === 'rescued' || responderStatus === 'resolved' ? (
+          <View style={[styles.ackBanner, { backgroundColor: t.emeraldSoft }]}>
+            <MaterialCommunityIcons name="shield-check" size={24} color={t.emerald} />
+            <View style={styles.flex}>
+              <Text style={[styles.ackTitle, { color: t.emerald }]}>
+                {responderStatus === 'rescued' ? 'RESCUE CONFIRMED' : 'INCIDENT RESOLVED'}
+              </Text>
+              <Text style={[styles.ackSub, { color: t.textPrimary }]}>
+                Command Center updated your status. Siren has been silenced.
+              </Text>
+            </View>
+          </View>
+        ) : null}
 
-        {/* Media State Machine: [Recording] -> [Uploading] -> [Sent] */}
-        <BentoBox
-          title="Field Voice & Media Triage"
-          subtitle="Direct transmission to command center"
-          icon={<MaterialCommunityIcons name="camera-metering-spot" size={18} color={colors.accentCyan} />}
-          span={2}
+        {/* Incoming Nearby Helplines Sent by Command Center */}
+        {incomingHelplines.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: t.emeraldSoft }]}>
+            <View style={styles.rowHead}>
+              <MaterialCommunityIcons name="hospital-building" size={18} color={t.emerald} />
+              <Text style={[styles.cardTitle, { color: t.emerald }]}>
+                Nearby Help Sent by Command Center
+              </Text>
+            </View>
+            {incomingHelplines.map((h) => (
+              <View key={h.id} style={[styles.helpTile, { backgroundColor: t.card }]}>
+                <View style={styles.flex}>
+                  <Text style={[styles.helpName, { color: t.textPrimary }]}>{h.service_name}</Text>
+                  <Text style={[styles.helpMeta, tabular, { color: t.textSecondary }]}>
+                    {h.service_type.toUpperCase()}
+                    {h.distance_km != null ? ` · ${h.distance_km.toFixed(1)} km away` : ''}
+                    {h.phone ? ` · ${h.phone}` : ''}
+                  </Text>
+                  {h.message ? (
+                    <Text style={[styles.helpMsg, { color: t.textPrimary }]}>{h.message}</Text>
+                  ) : null}
+                </View>
+                <View style={styles.helpBtns}>
+                  {h.phone ? (
+                    <Pressable
+                      onPress={() => void Linking.openURL(`tel:${h.phone}`)}
+                      style={[styles.miniBtn, { backgroundColor: t.emerald }]}
+                    >
+                      <MaterialCommunityIcons name="phone" size={16} color="#FFFFFF" />
+                    </Pressable>
+                  ) : null}
+                  {h.latitude && h.longitude ? (
+                    <Pressable
+                      onPress={() =>
+                        void Linking.openURL(
+                          `https://www.google.com/maps/dir/?api=1&destination=${h.latitude},${h.longitude}`
+                        )
+                      }
+                      style={[styles.miniBtn, { backgroundColor: t.blue }]}
+                    >
+                      <MaterialCommunityIcons name="navigation-variant" size={16} color="#FFFFFF" />
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {/* Incident Confidence Timeline */}
+        <IncidentTimelineCard />
+
+        {/* Live Delivery Receipts + Prepared SMS Fallback */}
+        <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <Text style={[styles.sectionTag, { color: t.textMuted }]}>DISPATCH RECEIPTS</Text>
+          {[
+            { label: 'Cloud Command Center', st: receiptBadge(delivery.cloud) },
+            { label: 'Prepared Offline SMS Fallback', st: receiptBadge(delivery.sms) },
+            {
+              label:
+                Platform.OS === 'android'
+                  ? 'BLE Mesh (Android Experimental)'
+                  : 'BLE Mesh (Android Only)',
+              st: receiptBadge(delivery.ble),
+            },
+          ].map((r) => (
+            <View key={r.label} style={styles.receiptRow}>
+              <Text style={[styles.receiptLabel, { color: t.textPrimary }]}>{r.label}</Text>
+              <View style={[styles.pillBadge, { backgroundColor: r.st.bg }]}>
+                <Text style={[styles.pillBadgeText, { color: r.st.fg }]}>{r.st.text}</Text>
+              </View>
+            </View>
+          ))}
+
+          {cloudError ? (
+            <Pressable
+              onPress={() => void flushOutbox(true)}
+              style={[styles.errBanner, { backgroundColor: t.crimsonSoft }]}
+            >
+              <Text style={[styles.errBannerText, { color: t.crimson }]}>
+                Sync note: {cloudError} (Tap to retry now)
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <View style={styles.actionRow}>
+            <Pressable
+              onPress={() => void triggerTier2SmsFallback(familyLink, true)}
+              style={[styles.subAction, { backgroundColor: t.cardInner }]}
+            >
+              <MaterialCommunityIcons name="message-alert-outline" size={16} color={t.textPrimary} />
+              <Text style={[styles.subActionText, { color: t.textPrimary }]}>Send Prepared SMS</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => void handleShareLink()}
+              style={[styles.subAction, { backgroundColor: t.cardInner }]}
+            >
+              <MaterialCommunityIcons name="share-variant-outline" size={16} color={t.blue} />
+              <Text style={[styles.subActionText, { color: t.blue }]}>Share Live Link</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Auto 10s Audio + Unlimited Extra Manual Photo & Voice Intel */}
+        <MediaStateMachine autoCaptureOnMount />
+
+        {/* Rescuer Info Card */}
+        <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.sectionTag, { color: t.crimson }]}>RESCUER MEDICAL CARD</Text>
+            <View style={[styles.bloodPill, { backgroundColor: t.crimsonSoft }]}>
+              <Text style={[styles.bloodText, tabular, { color: t.crimson }]}>
+                Blood: {bloodGroup ?? 'Unknown'}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[styles.victimName, { color: t.textPrimary }]}>
+            {fullName.trim() || NAME_NOT_PROVIDED}
+          </Text>
+          <Text style={[styles.victimMeta, tabular, { color: t.textSecondary }]}>
+            Phone: {phoneNumber || 'Not set'} · Native: {nativePlace || 'Not set'}
+          </Text>
+          {medicalNotes ? (
+            <Text style={[styles.medNotes, { backgroundColor: t.cardInner, color: t.textPrimary }]}>
+              {medicalNotes}
+            </Text>
+          ) : null}
+
+          {contacts.length > 0 ? (
+            <View style={styles.iceWrap}>
+              {contacts.map((c) => (
+                <Pressable
+                  key={c.id}
+                  onPress={() => void Linking.openURL(`tel:${c.phone}`)}
+                  style={[styles.iceRow, { backgroundColor: t.cardInner }]}
+                >
+                  <Text style={[styles.iceText, { color: t.textPrimary }]}>
+                    {c.name} {c.relationship ? `(${c.relationship})` : ''}
+                  </Text>
+                  <Text style={[styles.icePhone, tabular, { color: t.blue }]}>{c.phone}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        {/* Stealth + 3000Hz Siren Controls */}
+        <View style={styles.actionRow}>
+          <Pressable
+            onPress={toggleStealth}
+            style={[
+              styles.controlCard,
+              { backgroundColor: isStealthMode ? t.emeraldSoft : t.card },
+              cardShadow(t.isDark),
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="weather-night"
+              size={20}
+              color={isStealthMode ? t.emerald : t.textPrimary}
+            />
+            <Text style={[styles.controlText, { color: isStealthMode ? t.emerald : t.textPrimary }]}>
+              {isStealthMode ? 'Stealth ON' : 'Stealth OFF'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            disabled={isStealthMode}
+            onPress={toggleSiren}
+            style={[
+              styles.controlCard,
+              { backgroundColor: isSirenRinging ? t.crimsonSoft : t.card },
+              cardShadow(t.isDark),
+              isStealthMode && { opacity: 0.4 },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={isSirenRinging ? 'volume-high' : 'volume-off'}
+              size={20}
+              color={isSirenRinging ? t.crimson : t.textPrimary}
+            />
+            <Text style={[styles.controlText, { color: isSirenRinging ? t.crimson : t.textPrimary }]}>
+              {isSirenRinging ? 'Siren Ringing' : 'Siren Muted'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Live Map */}
+        <ZoneMap height={180} showNearbyPins />
+
+        {/* Double-Tap to Cancel / Mark Safe */}
+        <Pressable
+          onPress={handleDoubleTapCancel}
+          style={[styles.cancelBtn, { backgroundColor: t.crimsonSoft }]}
         >
-          <MediaStateMachine />
-        </BentoBox>
-
-        {/* Live Map Bento */}
-        <BentoBox
-          title="Live Emergency Geospatial Pin"
-          subtitle="Real-time GPS coordinate telemetry"
-          icon={<MaterialCommunityIcons name="map-marker-radius" size={18} color={colors.accentGreen} />}
-          span={2}
-        >
-          <ZoneMap height={220} showTrappedPins={false} />
-        </BentoBox>
-
-        {/* Threshold Locks Bento */}
-        <BentoBox span={2}>
-          <ThresholdSlider />
-        </BentoBox>
+          <Text style={[styles.cancelText, { color: t.crimson }]}>
+            {tapHint ? 'Tap once more to confirm Safe / Cancel' : tr(language, 'doubleTapCancel')}
+          </Text>
+        </Pressable>
       </ScrollView>
+
+      {/* Optional Duress PIN Cancel Dialog */}
+      <Modal visible={duressModalOpen} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+            <Text style={[styles.modalTitle, { color: t.textPrimary }]}>Confirm Cancellation</Text>
+            <Text style={[styles.modalSub, { color: t.textSecondary }]}>
+              Leave blank and tap Confirm for normal safe cancel, or enter your 4-digit PIN.
+            </Text>
+            <TextInput
+              value={pinEntry}
+              onChangeText={(txt) => setPinEntry(txt.replace(/[^0-9]/g, '').slice(0, 4))}
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={4}
+              placeholder="Optional PIN"
+              placeholderTextColor={t.textMuted}
+              style={[styles.pinBox, tabular, { backgroundColor: t.cardInner, color: t.textPrimary }]}
+            />
+            <View style={styles.actionRow}>
+              <Pressable
+                onPress={() => setDuressModalOpen(false)}
+                style={[styles.subAction, { backgroundColor: t.cardInner }]}
+              >
+                <Text style={[styles.subActionText, { color: t.textPrimary }]}>Back</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleConfirmPin()}
+                style={[styles.subAction, { backgroundColor: t.primaryBg }]}
+              >
+                <Text style={[styles.subActionText, { color: t.primaryText }]}>Confirm Safe</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 40,
-  },
-  header: {
+  flex: { flex: 1 },
+  safe: { flex: 1 },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 18,
     paddingVertical: 12,
   },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitleContainer: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  headerTitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.base,
-    fontWeight: typography.weights.bold,
-  },
-  alertId: {
-    fontFamily: typography.variants.monoTelemetry.fontFamily,
-    fontSize: typography.sizes.xs - 1,
-    fontWeight: typography.weights.bold,
-  },
-  resolveBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  resolveBtnText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.black,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  gpsBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  gpsText: {
-    fontFamily: typography.variants.monoTelemetry.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.medium,
-  },
-  sirenRow: {
+  beaconTag: { fontSize: 10, fontWeight: '800', letterSpacing: 1.1 },
+  alertTitle: { fontSize: 20, fontWeight: '800', marginTop: 2 },
+  metaChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
+  metaText: { fontSize: 11, fontWeight: '700' },
+  body: { paddingHorizontal: 18, paddingBottom: 40, gap: 14 },
+  ackBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    borderRadius: 22,
+    padding: 16,
   },
-  sirenStateText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs + 1,
-    fontWeight: typography.weights.bold,
-  },
-  sirenDesc: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 1,
-    marginTop: 2,
-  },
-  sirenToggleBtn: {
+  ackTitle: { fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
+  ackSub: { fontSize: 12, lineHeight: 17, marginTop: 3 },
+  card: { borderRadius: 24, padding: 18 },
+  rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cardTitle: { fontSize: 15, fontWeight: '700' },
+  sectionTag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.9, marginBottom: 8 },
+  bloodPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  bloodText: { fontSize: 12, fontWeight: '800' },
+  victimName: { fontSize: 18, fontWeight: '700', marginTop: 4 },
+  victimMeta: { fontSize: 12, marginTop: 3 },
+  medNotes: { borderRadius: 12, padding: 10, fontSize: 12, lineHeight: 17, marginTop: 10 },
+  iceWrap: { marginTop: 10, gap: 6 },
+  iceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1.2,
   },
-  sirenToggleText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.black,
+  iceText: { fontSize: 13, fontWeight: '600' },
+  icePhone: { fontSize: 13, fontWeight: '700' },
+  helpTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    padding: 12,
+    marginTop: 8,
+  },
+  helpName: { fontSize: 14, fontWeight: '700' },
+  helpMeta: { fontSize: 11, marginTop: 2 },
+  helpMsg: { fontSize: 12, marginTop: 4, lineHeight: 17 },
+  helpBtns: { flexDirection: 'row', gap: 6 },
+  miniBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  receiptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  receiptLabel: { fontSize: 13, fontWeight: '600' },
+  pillBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
+  pillBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  errBanner: { marginTop: 8, padding: 10, borderRadius: 12 },
+  errBannerText: { fontSize: 12, fontWeight: '600' },
+  actionRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  subAction: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  subActionText: { fontSize: 13, fontWeight: '700' },
+  controlCard: {
+    flex: 1,
+    minHeight: 56,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  controlText: { fontSize: 13, fontWeight: '700' },
+  cancelBtn: {
+    minHeight: MIN_TOUCH + 8,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  cancelText: { fontSize: 15, fontWeight: '800' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: { width: '100%', maxWidth: 340, borderRadius: 24, padding: 22 },
+  modalTitle: { fontSize: 18, fontWeight: '700' },
+  modalSub: { fontSize: 13, lineHeight: 18, marginTop: 6 },
+  pinBox: {
+    minHeight: 48,
+    borderRadius: 14,
+    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: 6,
+    marginTop: 16,
   },
 });

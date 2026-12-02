@@ -125,7 +125,7 @@ export const SafeDashboardScreen: React.FC = () => {
           icon={<MaterialCommunityIcons name="map-legend" size={18} color={colors.accentCyan} />}
           span={2}
         >
-          <ZoneMap height={280} showTrappedPins={true} />
+          <ZoneMap height={280} showNearbyPins={true} />
         </BentoBox>
 
         {/* Field Recon Intel Dispatch Bento */}

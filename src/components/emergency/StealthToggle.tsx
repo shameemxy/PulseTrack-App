@@ -1,106 +1,81 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { View, Text, Switch, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
-import { audioSirenService } from '../../services/audioSiren';
 import { useAppStore } from '../../stores/useAppStore';
-import { getThemeColors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
+import { audioSirenService } from '../../services/audioSiren';
+import { palette } from '../../theme/emergency';
+import type { AppThemeMode } from '../../types';
 
 export const StealthToggle: React.FC = () => {
-  const isStealthMode = useEmergencyStore((state) => state.isStealthMode);
-  const setStealthMode = useEmergencyStore((state) => state.setStealthMode);
-  const theme = useAppStore((state) => state.theme);
-  const colors = getThemeColors(theme);
+  const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
+  const setStealthMode = useEmergencyStore((s) => s.setStealthMode);
+  const theme = useAppStore((s) => s.theme);
+  const setTheme = useAppStore((s) => s.setTheme);
+  const prevThemeRef = useRef<AppThemeMode>('dark');
 
-  const handleToggle = (value: boolean) => {
-    setStealthMode(value);
-    if (value) {
-      audioSirenService.stopSiren();
+  const handleToggle = (next: boolean) => {
+    if (next) {
+      prevThemeRef.current = theme === 'oled' ? 'dark' : theme;
+      void audioSirenService.stopSiren();
+      setStealthMode(true);
+    } else {
+      setStealthMode(false);
+      setTheme(prevThemeRef.current);
     }
   };
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: isStealthMode ? '#000000' : colors.surfaceSubtle,
-          borderColor: isStealthMode ? '#334155' : colors.cardBorder,
-        },
-      ]}
-    >
-      <View style={styles.infoRow}>
-        <View
-          style={[
-            styles.iconWrapper,
-            { backgroundColor: isStealthMode ? '#1e293b' : 'rgba(100, 116, 139, 0.15)' },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name={isStealthMode ? 'eye-off' : 'eye'}
-            size={22}
-            color={isStealthMode ? '#E2E8F0' : colors.textSecondary}
-          />
-        </View>
-
-        <View style={styles.textContainer}>
-          <Text style={[styles.title, { color: isStealthMode ? '#FFFFFF' : colors.textPrimary }]}>
-            Stealth Concealment Mode
-          </Text>
-          <Text style={[styles.subtitle, { color: isStealthMode ? '#94A3B8' : colors.textMuted }]}>
-            {isStealthMode
-              ? 'OLED deep black active. All siren audio permanently muted.'
-              : 'Silences all acoustic beacons to hide from hostile forces.'}
-          </Text>
-        </View>
+    <View style={[styles.card, isStealthMode && styles.cardStealth]}>
+      <View style={styles.iconBox}>
+        <MaterialCommunityIcons
+          name={isStealthMode ? 'eye-off-outline' : 'eye-outline'}
+          size={20}
+          color={isStealthMode ? palette.crimson : palette.textSecondary}
+        />
       </View>
-
+      <View style={styles.textWrap}>
+        <Text style={styles.title}>Stealth Concealment Mode</Text>
+        <Text style={styles.sub}>
+          {isStealthMode
+            ? 'OLED pure black active. Siren and haptics suppressed.'
+            : 'Mutes acoustic beacons, suppresses haptics, switches to pure black.'}
+        </Text>
+      </View>
       <Switch
         value={isStealthMode}
         onValueChange={handleToggle}
-        thumbColor={isStealthMode ? '#E2E8F0' : '#FFFFFF'}
-        trackColor={{ false: '#64748B', true: '#DC2626' }}
+        trackColor={{ false: palette.surfaceRaised, true: palette.crimson }}
+        thumbColor="#FFFFFF"
       />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  card: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
+    backgroundColor: palette.surface,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.hairlineStrong,
     padding: 14,
-    borderRadius: 16,
-    borderWidth: 1.2,
   },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 12,
+  cardStealth: {
+    backgroundColor: palette.black,
+    borderColor: palette.crimson,
   },
-  iconWrapper: {
+  iconBox: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 10,
+    backgroundColor: palette.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  textContainer: {
-    flex: 1,
-  },
-  title: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-  },
-  subtitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.regular,
-    marginTop: 2,
-  },
+  textWrap: { flex: 1 },
+  title: { color: palette.textPrimary, fontSize: 14, fontWeight: '700' },
+  sub: { color: palette.textSecondary, fontSize: 12, lineHeight: 17, marginTop: 2 },
 });

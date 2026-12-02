@@ -4,11 +4,6 @@ import { syncProfileRemote } from './supabase';
 
 let syncing = false;
 
-/**
- * Pushes the local profile and contacts to Supabase when they changed since the
- * last successful sync. Local AsyncStorage stays the source of truth, so an
- * emergency never depends on this call having succeeded.
- */
 export async function syncProfileIfNeeded(): Promise<'synced' | 'skipped' | 'retry' | 'blocked'> {
   if (!isBackendConfigured) return 'blocked';
   const s = useProfileStore.getState();
@@ -19,8 +14,10 @@ export async function syncProfileIfNeeded(): Promise<'synced' | 'skipped' | 'ret
   const revision = s.profileRevision;
   try {
     const result = await syncProfileRemote({
+      phoneNumber: s.phoneNumber.trim(),
       fullName: s.fullName.trim(),
       bloodGroup: s.bloodGroup,
+      nativePlace: s.nativePlace.trim() || null,
       medicalNotes: s.medicalNotes.trim() || null,
       contacts: s.contacts,
     });

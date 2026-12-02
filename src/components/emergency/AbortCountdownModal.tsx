@@ -1,0 +1,130 @@
+import React, { useEffect } from 'react';
+import { View, Text, Pressable, Modal, Vibration, StyleSheet } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useEmergencyStore } from '../../stores/useEmergencyStore';
+import { useAppStore } from '../../stores/useAppStore';
+import { executeTier1Alert } from '../../services/tier1_internet';
+import { audioSirenService } from '../../services/audioSiren';
+import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
+import { tr } from '../../i18n/translations';
+
+interface AbortCountdownModalProps {
+  onDispatched: () => void;
+}
+
+export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDispatched }) => {
+  const sec = useEmergencyStore((s) => s.abortCountdownSec);
+  const reason = useEmergencyStore((s) => s.abortReason);
+  const tickAbortCountdown = useEmergencyStore((s) => s.tickAbortCountdown);
+  const cancelAbortCountdown = useEmergencyStore((s) => s.cancelAbortCountdown);
+  const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
+  const theme = useAppStore((s) => s.theme);
+  const language = useAppStore((s) => s.language);
+  const t = getDesignTokens(theme);
+
+  useEffect(() => {
+    if (sec === null) return;
+    if (sec === 0) {
+      const triggerReason = reason ?? 'AUTO_COUNTDOWN';
+      cancelAbortCountdown();
+      void executeTier1Alert(triggerReason);
+      if (!isStealthMode) void audioSirenService.startSiren();
+      onDispatched();
+      return;
+    }
+
+    if (!isStealthMode) {
+      Vibration.vibrate(250);
+    }
+    const timer = setTimeout(() => {
+      tickAbortCountdown();
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [sec, reason, isStealthMode, tickAbortCountdown, cancelAbortCountdown, onDispatched]);
+
+  if (sec === null) return null;
+
+  const isRouteDev = Boolean(reason && reason.includes('ROUTE'));
+
+  return (
+    <Modal visible animationType="fade" transparent>
+      <View style={[styles.backdrop, { backgroundColor: t.bg }]}>
+        <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <View style={[styles.iconCircle, { backgroundColor: t.crimsonSoft }]}>
+            <MaterialCommunityIcons name="alert-outline" size={32} color={t.crimson} />
+          </View>
+          <Text style={[styles.title, { color: t.textPrimary }]}>
+            {isRouteDev ? 'Route Deviation — Are You Safe?' : tr(language, 'impactDetected')}
+          </Text>
+          {reason ? (
+            <View style={[styles.reasonPill, { backgroundColor: t.cardInner }]}>
+              <Text style={[styles.reasonText, tabular, { color: t.textSecondary }]}>
+                {reason.replace(/_/g, ' ')}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={[styles.sub, { color: t.textSecondary }]}>
+            {isRouteDev
+              ? 'You drifted off your planned route. Tap Abort if you are safe, or SOS will dispatch automatically.'
+              : 'Auto-capturing location and telemetry. Emergency alert dispatches in:'}
+          </Text>
+
+          <Text style={[styles.digits, tabular, { color: t.textPrimary }]}>{sec}</Text>
+
+          <Pressable
+            onPress={cancelAbortCountdown}
+            style={({ pressed }) => [
+              styles.abortBtn,
+              { backgroundColor: t.primaryBg },
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <MaterialCommunityIcons name="close-circle-outline" size={20} color={t.primaryText} />
+            <Text style={[styles.abortText, { color: t.primaryText }]}>
+              {isRouteDev ? 'I Am Safe — Abort' : tr(language, 'abortAlert')}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 28,
+    padding: 28,
+    alignItems: 'center',
+  },
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  title: { fontSize: 22, fontWeight: '700', textAlign: 'center', letterSpacing: -0.3 },
+  reasonPill: { marginTop: 8, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  reasonText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
+  sub: { fontSize: 13, textAlign: 'center', lineHeight: 20, marginTop: 10 },
+  digits: { fontSize: 72, fontWeight: '800', marginVertical: 20, letterSpacing: -2 },
+  abortBtn: {
+    width: '100%',
+    minHeight: MIN_TOUCH + 6,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  abortText: { fontSize: 15, fontWeight: '700' },
+});

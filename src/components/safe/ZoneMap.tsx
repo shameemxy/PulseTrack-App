@@ -1,132 +1,164 @@
-import React, { useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from 'react-native';
-import MapView, { Marker, Polygon, Circle, PROVIDER_DEFAULT } from 'react-native-maps';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import MapView, { Marker, Polyline, Circle, PROVIDER_DEFAULT } from 'react-native-maps';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMeshStore } from '../../stores/useMeshStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
-import { getThemeColors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
-import { TrappedNodePayload } from '../../types';
+import { getDesignTokens, cardShadow, tabular } from '../../theme/design';
+import type { LatLngPoint } from '../../types';
 
 interface ZoneMapProps {
   height?: number;
-  showTrappedPins?: boolean;
+  plannedRoute?: LatLngPoint[];
+  deviatedRoute?: LatLngPoint[];
+  rallyPoint?: (LatLngPoint & { label: string }) | null;
+  showNearbyPins?: boolean;
 }
 
-export const ZoneMap: React.FC<ZoneMapProps> = ({ height = 260, showTrappedPins = true }) => {
+export const ZoneMap: React.FC<ZoneMapProps> = ({
+  height = 200,
+  plannedRoute = [],
+  deviatedRoute = [],
+  rallyPoint = null,
+  showNearbyPins = true,
+}) => {
   const mapRef = useRef<MapView>(null);
-  const dangerZones = useMeshStore((state) => state.dangerZones);
-  const safeZones = useMeshStore((state) => state.safeZones);
-  const discoveredTrappedNodes = useMeshStore((state) => state.discoveredTrappedNodes);
-  const myCoords = useEmergencyStore((state) => state.coordinates);
-  const theme = useAppStore((state) => state.theme);
-  const colors = getThemeColors(theme);
+  const theme = useAppStore((s) => s.theme);
+  const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
+  const discoveredTrappedNodes = useMeshStore((s) => s.discoveredTrappedNodes);
+  const myCoords = useEmergencyStore((s) => s.coordinates);
+  const hasLocationFix = useEmergencyStore((s) => s.hasLocationFix);
+  const nearbyPins = useEmergencyStore((s) => s.nearbyPins);
 
-  const initialRegion = {
-    latitude: myCoords.latitude || 37.7749,
-    longitude: myCoords.longitude || -122.4194,
-    latitudeDelta: 0.018,
-    longitudeDelta: 0.018,
-  };
+  const t = getDesignTokens(theme, isStealthMode);
 
-  const handlePingTrappedUser = (victim: TrappedNodePayload) => {
-    Alert.alert(
-      `Relay Ping: ${victim.victimName}`,
-      `Node: ${victim.nodeId}\nBattery: ${victim.batteryPct}%\nHops: ${victim.hops}\nSignal: ${victim.rssi || -75} dBm\n\nCoordinates: ${victim.latitude.toFixed(4)}, ${victim.longitude.toFixed(4)}`,
-      [
-        { text: 'Cancel', style: 'cancel' },
+  useEffect(() => {
+    if (hasLocationFix && mapRef.current) {
+      mapRef.current.animateToRegion(
         {
-          text: 'Dispatch Field Intel',
-          onPress: () => {
-            Alert.alert('Intel Logged', `Target rendezvous coordinates forwarded to local rescue team.`);
-          },
+          latitude: myCoords.latitude,
+          longitude: myCoords.longitude,
+          latitudeDelta: 0.015,
+          longitudeDelta: 0.015,
         },
-      ]
+        450
+      );
+    }
+  }, [hasLocationFix, myCoords.latitude, myCoords.longitude]);
+
+  const handleRecenter = () => {
+    if (!hasLocationFix || !mapRef.current) return;
+    mapRef.current.animateToRegion(
+      {
+        latitude: myCoords.latitude,
+        longitude: myCoords.longitude,
+        latitudeDelta: 0.012,
+        longitudeDelta: 0.012,
+      },
+      350
     );
   };
 
+  if (!hasLocationFix) {
+    return (
+      <View
+        style={[
+          styles.container,
+          styles.noFixBox,
+          { height, backgroundColor: t.card },
+          cardShadow(t.isDark),
+        ]}
+      >
+        <MaterialCommunityIcons name="crosshairs-gps" size={24} color={t.textMuted} />
+        <Text style={[styles.noFixTitle, { color: t.textPrimary }]}>Acquiring GPS fix...</Text>
+        <Text style={[styles.noFixSub, { color: t.textMuted }]}>
+          Live location & nearby PulseTrack pins appear automatically once locked.
+        </Text>
+      </View>
+    );
+  }
+
   return (
-    <View style={[styles.container, { height, borderColor: colors.cardBorder }]}>
+    <View style={[styles.container, { height, backgroundColor: t.card }, cardShadow(t.isDark)]}>
       <MapView
         ref={mapRef}
         provider={PROVIDER_DEFAULT}
-        style={StyleSheet.absoluteFillObject}
-        initialRegion={initialRegion}
+        style={StyleSheet.absoluteFill}
+        initialRegion={{
+          latitude: myCoords.latitude,
+          longitude: myCoords.longitude,
+          latitudeDelta: 0.015,
+          longitudeDelta: 0.015,
+        }}
         showsUserLocation
         showsCompass
-        userInterfaceStyle={theme === 'light' ? 'light' : 'dark'}
+        userInterfaceStyle={t.isDark ? 'dark' : 'light'}
       >
-        {/* Render Danger Zones */}
-        {dangerZones.map((zone) => (
-          <React.Fragment key={zone.id}>
-            <Polygon
-              coordinates={zone.coordinates}
-              fillColor="rgba(239, 68, 68, 0.3)"
-              strokeColor="#EF4444"
-              strokeWidth={2}
-            />
-            <Marker coordinate={zone.coordinates[0]}>
-              <View style={[styles.zoneBadge, { backgroundColor: '#EF4444' }]}>
-                <MaterialCommunityIcons name="alert-octagon" size={12} color="#FFF" />
-                <Text style={styles.zoneBadgeText}>DANGER ZONE</Text>
-              </View>
-            </Marker>
-          </React.Fragment>
-        ))}
+        {myCoords.accuracy && myCoords.accuracy > 0 ? (
+          <Circle
+            center={{ latitude: myCoords.latitude, longitude: myCoords.longitude }}
+            radius={Math.min(myCoords.accuracy, 150)}
+            fillColor="rgba(37, 99, 235, 0.14)"
+            strokeColor={t.blue}
+            strokeWidth={1}
+          />
+        ) : null}
 
-        {/* Render Safe Zones */}
-        {safeZones.map((zone) => (
-          <React.Fragment key={zone.id}>
-            <Polygon
-              coordinates={zone.coordinates}
-              fillColor="rgba(16, 185, 129, 0.25)"
-              strokeColor="#10B981"
-              strokeWidth={2}
-            />
-            <Marker coordinate={zone.coordinates[0]}>
-              <View style={[styles.zoneBadge, { backgroundColor: '#10B981' }]}>
-                <MaterialCommunityIcons name="shield-check" size={12} color="#FFF" />
-                <Text style={styles.zoneBadgeText}>SAFE HAVEN</Text>
-              </View>
-            </Marker>
-          </React.Fragment>
-        ))}
+        {/* Planned Route (Blue) */}
+        {plannedRoute.length > 1 ? (
+          <Polyline coordinates={plannedRoute} strokeColor={t.blue} strokeWidth={4} />
+        ) : null}
 
-        {/* Render Trapped Citizens BLE Markers */}
-        {showTrappedPins &&
-          Object.values(discoveredTrappedNodes).map((node) => (
+        {/* Actual / Deviated Path (Crimson) */}
+        {deviatedRoute.length > 1 ? (
+          <Polyline coordinates={deviatedRoute} strokeColor={t.crimson} strokeWidth={3} />
+        ) : null}
+
+        {/* Group Rally Point */}
+        {rallyPoint ? (
+          <Marker
+            coordinate={{ latitude: rallyPoint.latitude, longitude: rallyPoint.longitude }}
+            title={`Rally: ${rallyPoint.label}`}
+            pinColor="#059669"
+          />
+        ) : null}
+
+        {/* Nearby PulseTrack Users / Incidents from Cloud (works on iOS & Android) */}
+        {showNearbyPins &&
+          nearbyPins.map((pin) => (
             <Marker
-              key={node.nodeId}
-              coordinate={{ latitude: node.latitude, longitude: node.longitude }}
-              onPress={() => handlePingTrappedUser(node)}
-            >
-              <View style={styles.victimMarker}>
-                <View style={styles.victimMarkerCore}>
-                  <MaterialCommunityIcons name="account-alert" size={16} color="#FFFFFF" />
-                </View>
-                <View style={styles.victimLabel}>
-                  <Text style={styles.victimLabelText}>{node.victimName}</Text>
-                </View>
-              </View>
-            </Marker>
+              key={pin.id}
+              coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+              title={`PulseTrack (${pin.status.toUpperCase()})`}
+              description={`Mode: ${pin.mode}`}
+              pinColor={pin.status === 'active' ? '#DC2626' : '#D97706'}
+            />
           ))}
+
+        {/* Android BLE Offline Trapped Nodes */}
+        {Object.values(discoveredTrappedNodes).map((node) => (
+          <Marker
+            key={node.nodeId}
+            coordinate={{ latitude: node.latitude, longitude: node.longitude }}
+            title={node.victimName}
+            description={`BLE Mesh · Battery ${node.batteryPct}%`}
+            pinColor="#DC2626"
+          />
+        ))}
       </MapView>
 
-      {/* Map Legend Overlay */}
-      <View style={[styles.legend, { backgroundColor: colors.glassBackground }]}>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: '#EF4444' }]} />
-          <Text style={[styles.legendText, { color: colors.textPrimary }]}>Hazard</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
-          <Text style={[styles.legendText, { color: colors.textPrimary }]}>Safe Shelter</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: '#F59E0B' }]} />
-          <Text style={[styles.legendText, { color: colors.textPrimary }]}>BLE Citizen</Text>
-        </View>
+      <Pressable
+        onPress={handleRecenter}
+        style={[styles.recenterBtn, { backgroundColor: t.card }]}
+      >
+        <MaterialCommunityIcons name="crosshairs-gps" size={16} color={t.textPrimary} />
+      </Pressable>
+
+      <View style={[styles.coordChip, { backgroundColor: t.card }]}>
+        <Text style={[styles.coordText, tabular, { color: t.textPrimary }]}>
+          {myCoords.latitude.toFixed(4)}, {myCoords.longitude.toFixed(4)}
+        </Text>
       </View>
     </View>
   );
@@ -135,71 +167,34 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({ height = 260, showTrappedPins 
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    borderRadius: 16,
+    borderRadius: 24,
     overflow: 'hidden',
-    borderWidth: 1.2,
   },
-  zoneBadge: {
-    flexDirection: 'row',
+  noFixBox: {
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    gap: 6,
   },
-  zoneBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: 'bold',
-  },
-  victimMarker: {
-    alignItems: 'center',
-  },
-  victimMarkerCore: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#DC2626',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
+  noFixTitle: { fontSize: 14, fontWeight: '700' },
+  noFixSub: { fontSize: 12, textAlign: 'center', lineHeight: 17 },
+  recenterBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  victimLabel: {
-    backgroundColor: 'rgba(0,0,0,0.8)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginTop: 2,
-  },
-  victimLabelText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  legend: {
+  coordChip: {
     position: 'absolute',
     bottom: 10,
     left: 10,
-    right: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 10,
   },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-  },
+  coordText: { fontSize: 11, fontWeight: '600' },
 });

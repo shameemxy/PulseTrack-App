@@ -1,65 +1,85 @@
-import { Platform, NativeModules } from 'react-native';
+import { Platform, NativeModules, PermissionsAndroid } from 'react-native';
 import * as SMS from 'expo-sms';
+import { env } from '../config/env';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
-import { useAppStore } from '../stores/useAppStore';
+import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
 import { useTelemetryStore } from '../stores/useTelemetryStore';
 import { triggerTier3BleMesh } from './tier3_ble_mesh';
 
-/**
- * Compiles ultra-compressed SMS payload format:
- * SOS|Lat,Long|Battery%|Name
- * Example: SOS|37.7749,-122.4194|92%|Alex Mercer
- */
-export function compileCompressedSmsPayload(): string {
-  const { coordinates } = useEmergencyStore.getState();
-  const { userProfile } = useAppStore.getState();
+export function compileCompressedSmsPayload(familyLink?: string | null): string {
+  const { coordinates, hasLocationFix } = useEmergencyStore.getState();
+  const { fullName, phoneNumber, bloodGroup } = useProfileStore.getState();
   const { batteryLevel } = useTelemetryStore.getState();
 
-  const lat = coordinates.latitude.toFixed(4);
-  const lng = coordinates.longitude.toFixed(4);
-  const name = userProfile.fullName.trim() || 'Unknown Victim';
+  const loc = hasLocationFix
+    ? `${coordinates.latitude.toFixed(5)},${coordinates.longitude.toFixed(5)}`
+    : 'GPS_PENDING';
+  const batt = batteryLevel !== null ? `${batteryLevel}%` : 'BATT?';
+  const name = fullName.trim() || NAME_NOT_PROVIDED;
+  const ph = phoneNumber.trim() ? ` (${phoneNumber.trim()})` : '';
+  const bg = bloodGroup ? `|Blood:${bloodGroup}` : '';
+  const linkPart = familyLink ? `\nTrack live: ${familyLink}` : '';
 
-  return `SOS|${lat},${lng}|${batteryLevel}%|${name}`;
+  return `SOS|${loc}|${batt}|${name}${ph}${bg}${linkPart}`;
 }
 
-/**
- * Executes Tier 2 SMS broadcast.
- * Uses Android native SmsManager if available for background delivery without user prompt;
- * otherwise uses expo-sms fallback. If SMS fails, triggers Tier 3 BLE Mesh.
- */
-export async function triggerTier2SmsFallback(): Promise<boolean> {
+export async function triggerTier2SmsFallback(
+  overrideLink?: string | null,
+  forceComposer = false
+): Promise<boolean> {
   const emergencyStore = useEmergencyStore.getState();
-  const appStore = useAppStore.getState();
+  const { contacts } = useProfileStore.getState();
 
   emergencyStore.setActiveTier('tier2_sms');
-  const payload = compileCompressedSmsPayload();
-  const emergencyDispatch = process.env.EXPO_PUBLIC_EMERGENCY_DISPATCH_PHONE || '112';
-  const iceContact = appStore.userProfile.iceContactPhone;
+  emergencyStore.setDelivery({ sms: 'pending' });
 
-  const recipients = [emergencyDispatch, iceContact].filter(Boolean);
+  const link = overrideLink ?? emergencyStore.familyLink;
+  const payload = compileCompressedSmsPayload(link);
+
+  const contactPhones = contacts.map((c) => c.phone).filter(Boolean);
+  const recipients = contactPhones.length > 0 ? contactPhones : [env.emergencyDispatchPhone];
 
   try {
-    // Check if Android Native SmsManager module is linked
-    if (Platform.OS === 'android' && NativeModules.PulseTrackSmsManager?.sendDirectSms) {
-      for (const phone of recipients) {
-        await NativeModules.PulseTrackSmsManager.sendDirectSms(phone, payload);
+    // Android automatic silent offline SMS via native SmsManager (when present in Android build)
+    if (Platform.OS === 'android' && !forceComposer) {
+      const nativeSms =
+        NativeModules.PulseTrackSmsManager?.sendDirectSms ||
+        NativeModules.ExpoAndroidSmsSender?.sendSms;
+
+      if (nativeSms) {
+        const perm = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.SEND_SMS);
+        if (perm === PermissionsAndroid.RESULTS.GRANTED) {
+          for (const phone of recipients) {
+            await nativeSms(phone, payload);
+          }
+          emergencyStore.setDelivery({ sms: 'ok' });
+          return true;
+        }
       }
+    }
+
+    // Manual SMS composer (iOS always, or Android fallback)
+    const isAvailable = await SMS.isAvailableAsync();
+    if (!isAvailable) {
+      emergencyStore.setDelivery({ sms: 'unavailable' });
+      return Platform.OS === 'android' ? triggerTier3BleMesh() : false;
+    }
+
+    const { result } = await SMS.sendSMSAsync(recipients, payload);
+    if (result === 'sent') {
+      emergencyStore.setDelivery({ sms: 'ok' });
+      return true;
+    }
+    if (result === 'unknown') {
+      emergencyStore.setDelivery({ sms: 'pending' });
       return true;
     }
 
-    // Expo SMS Fallback (iOS & dev clients without native module)
-    const isAvailable = await SMS.isAvailableAsync();
-    if (isAvailable) {
-      const { result } = await SMS.sendSMSAsync(recipients, payload);
-      if (result === 'sent' || result === 'unknown') {
-        return true;
-      }
-    }
-
-    throw new Error('SMS service unavailable or delivery rejected');
+    emergencyStore.setDelivery({ sms: 'failed' });
+    return Platform.OS === 'android' ? triggerTier3BleMesh() : false;
   } catch (error) {
-    console.warn('[PulseTrack] Tier 2 SMS delivery failed. Triggering Tier 3 BLE Mesh...', error);
-    // Automatic fallback to Tier 3
-    return triggerTier3BleMesh();
+    console.warn('[PulseTrack SMS] Tier 2 error:', error);
+    emergencyStore.setDelivery({ sms: 'failed' });
+    return Platform.OS === 'android' ? triggerTier3BleMesh() : false;
   }
 }

@@ -1,5 +1,12 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  Modal,
+  StyleSheet,
+  ActivityIndicator,
+} from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   useAudioRecorder,
@@ -7,19 +14,45 @@ import {
   RecordingPresets,
   setAudioModeAsync,
 } from 'expo-audio';
+import { CameraView, Camera } from 'expo-camera';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
-import { getThemeColors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
+import {
+  uploadIncidentMedia,
+  type MediaCategory,
+  type UploadedClip,
+} from '../../services/mediaUpload';
+import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
 
-export const MediaStateMachine: React.FC = () => {
-  const mediaStatus = useEmergencyStore((state) => state.mediaStatus);
-  const setMediaStatus = useEmergencyStore((state) => state.setMediaStatus);
-  const setRecordedAudioUri = useEmergencyStore((state) => state.setRecordedAudioUri);
-  const theme = useAppStore((state) => state.theme);
-  const colors = getThemeColors(theme);
+interface MediaStateMachineProps {
+  autoCaptureOnMount?: boolean;
+}
 
-  // Aggressive compression preset (24 kbps mono to fit free-tier storage)
+export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
+  autoCaptureOnMount = true,
+}) => {
+  const theme = useAppStore((s) => s.theme);
+  const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
+  const activeIncidentId = useEmergencyStore((s) => s.activeIncidentId);
+  const mediaStatus = useEmergencyStore((s) => s.mediaStatus);
+  const setMediaStatus = useEmergencyStore((s) => s.setMediaStatus);
+  const setRecordedAudioUri = useEmergencyStore((s) => s.setRecordedAudioUri);
+  const setCapturedPhotoUri = useEmergencyStore((s) => s.setCapturedPhotoUri);
+
+  const t = getDesignTokens(theme, isStealthMode);
+
+  const [clips, setClips] = useState<UploadedClip[]>([]);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [recordingCategory, setRecordingCategory] = useState<MediaCategory>('extra_voice');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [capturingPhoto, setCapturingPhoto] = useState(false);
+  const [errorNote, setErrorNote] = useState<string | null>(null);
+
+  const cameraRef = useRef<CameraView>(null);
+  const recStartRef = useRef<number>(0);
+  const autoTriggeredRef = useRef(false);
+  const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const audioRecorder = useAudioRecorder({
     ...RecordingPresets.LOW_QUALITY,
     sampleRate: 16000,
@@ -27,176 +60,432 @@ export const MediaStateMachine: React.FC = () => {
     bitRate: 24000,
   });
 
-  const startVoiceBeacon = async () => {
-    try {
-      const permission = await AudioModule.requestRecordingPermissionsAsync();
-      if (!permission.granted) return;
+  useEffect(() => {
+    if (mediaStatus !== 'recording') {
+      setElapsedSec(0);
+      return;
+    }
+    const interval = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [mediaStatus]);
 
+  const restoreSpeakerAudioMode = async () => {
+    try {
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+        shouldRouteThroughEarpiece: false,
+      });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const stopAndUploadVoiceNote = async (cat: MediaCategory) => {
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
+    try {
+      setMediaStatus('uploading');
+      await audioRecorder.stop();
+      await restoreSpeakerAudioMode();
+
+      const uri = audioRecorder.uri;
+      const durationMs = Math.max(500, Date.now() - recStartRef.current);
+      if (!uri) {
+        setMediaStatus('error');
+        setErrorNote('Recording produced no audio file.');
+        return;
+      }
+
+      setRecordedAudioUri(uri);
+      const tempId = `audio-${Date.now()}`;
+      const newClip: UploadedClip = {
+        id: tempId,
+        kind: 'audio',
+        category: cat,
+        localUri: uri,
+        storagePath: null,
+        status: 'uploading',
+        durationMs,
+        capturedAt: Date.now(),
+      };
+      setClips((prev) => [newClip, ...prev]);
+
+      const incidentId = useEmergencyStore.getState().activeIncidentId;
+      if (!incidentId) {
+        setClips((prev) =>
+          prev.map((c) => (c.id === tempId ? { ...c, status: 'local_only' } : c))
+        );
+        setMediaStatus('idle');
+        return;
+      }
+
+      const res = await uploadIncidentMedia({
+        incidentId,
+        localUri: uri,
+        kind: 'audio',
+        category: cat,
+        durationMs,
+      });
+
+      setClips((prev) =>
+        prev.map((c) =>
+          c.id === tempId
+            ? {
+                ...c,
+                storagePath: res.storagePath,
+                status: res.ok ? 'uploaded' : 'local_only',
+                errorMessage: res.error,
+              }
+            : c
+        )
+      );
+      setMediaStatus(res.ok ? 'sent' : 'error');
+      if (res.ok) {
+        useEmergencyStore.getState().addTimelineEvent({
+          label: cat === 'auto_sos' ? 'Auto 10s SOS audio uploaded' : 'Extra voice note uploaded',
+          detail: 'Sent to Gemini AI for transcription & translation',
+          source: 'media',
+          status: 'ok',
+        });
+      } else if (res.error) {
+        setErrorNote(res.error);
+      }
+    } catch {
+      await restoreSpeakerAudioMode();
+      setMediaStatus('error');
+      setErrorNote('Failed to stop or upload voice clip.');
+    }
+  };
+
+  const startVoiceNote = async (cat: MediaCategory, autoStopAfterSec?: number) => {
+    setErrorNote(null);
+    setRecordingCategory(cat);
+    try {
+      const perm = await AudioModule.requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        setErrorNote('Microphone permission denied.');
+        return;
+      }
       await setAudioModeAsync({
         allowsRecording: true,
         playsInSilentMode: true,
       });
-
       await audioRecorder.prepareToRecordAsync();
+      recStartRef.current = Date.now();
       audioRecorder.record();
       setMediaStatus('recording');
-    } catch (err) {
-      console.warn('Failed to start recording', err);
+
+      if (autoStopAfterSec) {
+        autoStopTimerRef.current = setTimeout(() => {
+          void stopAndUploadVoiceNote(cat);
+        }, autoStopAfterSec * 1000);
+      }
+    } catch {
       setMediaStatus('error');
+      setErrorNote('Could not start voice recording.');
     }
   };
 
-  const stopAndUploadVoiceBeacon = async () => {
+  // Automatic 10-second audio capture as soon as SOS console opens
+  useEffect(() => {
+    if (!autoCaptureOnMount || !activeIncidentId || autoTriggeredRef.current) return;
+    autoTriggeredRef.current = true;
+    const tmr = setTimeout(() => {
+      void startVoiceNote('auto_sos', 10);
+    }, 900);
+    return () => clearTimeout(tmr);
+  }, [autoCaptureOnMount, activeIncidentId]);
+
+  const openPhotoCapture = async () => {
+    setErrorNote(null);
     try {
-      setMediaStatus('compressing');
-      await audioRecorder.stop();
-      const uri = audioRecorder.uri;
-      setRecordedAudioUri(uri);
-
-      // Simulate compressed upload sequence to Supabase Storage bucket 'emergency_media'
-      setMediaStatus('uploading');
-      setTimeout(() => {
-        setMediaStatus('sent');
-      }, 1800);
-    } catch (err) {
-      console.warn('Failed to stop recording', err);
-      setMediaStatus('error');
+      const perm = await Camera.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        setErrorNote('Camera permission denied.');
+        return;
+      }
+      setCameraOpen(true);
+    } catch {
+      setErrorNote('Camera unavailable on this device.');
     }
   };
+
+  const snapAndUploadPhoto = async () => {
+    if (!cameraRef.current || capturingPhoto) return;
+    setCapturingPhoto(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.5 });
+      setCameraOpen(false);
+      if (!photo?.uri) return;
+
+      setCapturedPhotoUri(photo.uri);
+      const tempId = `photo-${Date.now()}`;
+      setClips((prev) => [
+        {
+          id: tempId,
+          kind: 'photo',
+          category: 'extra_photo',
+          localUri: photo.uri,
+          storagePath: null,
+          status: 'uploading',
+          capturedAt: Date.now(),
+        },
+        ...prev,
+      ]);
+
+      const incidentId = useEmergencyStore.getState().activeIncidentId;
+      if (!incidentId) return;
+
+      const res = await uploadIncidentMedia({
+        incidentId,
+        localUri: photo.uri,
+        kind: 'photo',
+        category: 'extra_photo',
+      });
+
+      setClips((prev) =>
+        prev.map((c) =>
+          c.id === tempId
+            ? {
+                ...c,
+                storagePath: res.storagePath,
+                status: res.ok ? 'uploaded' : 'local_only',
+                errorMessage: res.error,
+              }
+            : c
+        )
+      );
+      if (res.ok) {
+        useEmergencyStore.getState().addTimelineEvent({
+          label: 'Extra scene photo uploaded',
+          detail: 'Sent to Command Center & Gemini scene vision',
+          source: 'media',
+          status: 'ok',
+        });
+      } else if (res.error) {
+        setErrorNote(res.error);
+      }
+    } catch {
+      setCameraOpen(false);
+      setErrorNote('Photo capture failed.');
+    } finally {
+      setCapturingPhoto(false);
+    }
+  };
+
+  const isRecording = mediaStatus === 'recording';
+  const isUploading = mediaStatus === 'uploading';
 
   return (
-    <View style={styles.container}>
-      <View style={styles.statusBar}>
-        <View style={styles.stepContainer}>
+    <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+      <View style={styles.head}>
+        <MaterialCommunityIcons name="microphone-message" size={18} color={t.blue} />
+        <Text style={[styles.title, { color: t.textPrimary }]}>
+          Evidence & Extra Intel Uploads
+        </Text>
+      </View>
+      <Text style={[styles.sub, { color: t.textSecondary }]}>
+        Auto-records 10s SOS audio for AI transcription & English translation. Send unlimited extra photos or voice updates anytime.
+      </Text>
+
+      <View style={styles.actions}>
+        <Pressable
+          disabled={isUploading}
+          onPress={() =>
+            void (isRecording
+              ? stopAndUploadVoiceNote(recordingCategory)
+              : startVoiceNote('extra_voice'))
+          }
+          style={({ pressed }) => [
+            styles.btn,
+            { backgroundColor: isRecording ? t.crimson : t.primaryBg },
+            isUploading && { opacity: 0.5 },
+            pressed && { opacity: 0.85 },
+          ]}
+        >
+          {isUploading ? (
+            <ActivityIndicator size="small" color={t.primaryText} />
+          ) : (
+            <MaterialCommunityIcons
+              name={isRecording ? 'stop-circle-outline' : 'microphone-outline'}
+              size={19}
+              color={isRecording ? '#FFFFFF' : t.primaryText}
+            />
+          )}
           <Text
             style={[
-              styles.stepText,
-              {
-                color:
-                  mediaStatus === 'recording'
-                    ? colors.accentRed
-                    : mediaStatus === 'compressing' || mediaStatus === 'uploading' || mediaStatus === 'sent'
-                    ? colors.accentGreen
-                    : colors.textMuted,
-              },
+              styles.btnText,
+              tabular,
+              { color: isRecording ? '#FFFFFF' : t.primaryText },
             ]}
           >
-            {mediaStatus === 'recording' ? '🎤 Recording...' : '1. Audio Beacon'}
+            {isUploading
+              ? 'Uploading...'
+              : isRecording
+              ? `Stop & Send (${elapsedSec}s)`
+              : 'Extra Voice Note'}
           </Text>
-        </View>
+        </Pressable>
 
-        <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textMuted} />
-
-        <View style={styles.stepContainer}>
-          <Text
-            style={[
-              styles.stepText,
-              {
-                color:
-                  mediaStatus === 'uploading'
-                    ? colors.accentYellow
-                    : mediaStatus === 'sent'
-                    ? colors.accentGreen
-                    : colors.textMuted,
-              },
-            ]}
-          >
-            {mediaStatus === 'uploading' ? '☁️ Uploading...' : '2. Compressed Upload'}
-          </Text>
-        </View>
-
-        <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textMuted} />
-
-        <View style={styles.stepContainer}>
-          <Text
-            style={[
-              styles.stepText,
-              {
-                color: mediaStatus === 'sent' ? colors.accentGreen : colors.textMuted,
-              },
-            ]}
-          >
-            {mediaStatus === 'sent' ? '✅ Sent' : '3. Triage Received'}
-          </Text>
-        </View>
+        <Pressable
+          disabled={isRecording || isUploading}
+          onPress={() => void openPhotoCapture()}
+          style={({ pressed }) => [
+            styles.photoBtn,
+            { backgroundColor: t.cardInner },
+            (isRecording || isUploading) && { opacity: 0.4 },
+            pressed && { opacity: 0.8 },
+          ]}
+        >
+          <MaterialCommunityIcons name="camera-outline" size={20} color={t.textPrimary} />
+          <Text style={[styles.photoBtnText, { color: t.textPrimary }]}>Photo</Text>
+        </Pressable>
       </View>
 
-      {/* Action Buttons */}
-      <View style={styles.buttonRow}>
-        {mediaStatus === 'recording' ? (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={stopAndUploadVoiceBeacon}
-            style={[styles.actionButton, { backgroundColor: colors.accentRed }]}
-          >
-            <MaterialCommunityIcons name="stop" size={20} color="#FFFFFF" />
-            <Text style={styles.actionButtonText}>Stop & Compress Audio</Text>
-          </TouchableOpacity>
-        ) : mediaStatus === 'uploading' || mediaStatus === 'compressing' ? (
-          <View style={[styles.actionButton, { backgroundColor: colors.surfaceSubtle }]}>
-            <ActivityIndicator size="small" color={colors.accentYellow} />
-            <Text style={[styles.actionButtonText, { color: colors.textPrimary, marginLeft: 8 }]}>
-              {mediaStatus === 'compressing' ? 'Compressing 24kbps...' : 'Syncing to Supabase...'}
-            </Text>
+      {errorNote ? <Text style={[styles.errorText, { color: t.crimson }]}>{errorNote}</Text> : null}
+
+      {clips.length > 0 ? (
+        <View style={styles.clipList}>
+          {clips.map((c, idx) => (
+            <View key={c.id} style={[styles.clipRow, { backgroundColor: t.cardInner }]}>
+              <MaterialCommunityIcons
+                name={c.kind === 'photo' ? 'image-outline' : 'waveform'}
+                size={16}
+                color={t.textSecondary}
+              />
+              <Text style={[styles.clipLabel, { color: t.textPrimary }]}>
+                {c.category === 'auto_sos'
+                  ? 'Auto 10s SOS Audio'
+                  : c.kind === 'photo'
+                  ? `Extra Photo #${clips.length - idx}`
+                  : `Extra Voice #${clips.length - idx}`}
+                {c.durationMs ? ` (${Math.round(c.durationMs / 1000)}s)` : ''}
+              </Text>
+              <View
+                style={[
+                  styles.badge,
+                  {
+                    backgroundColor:
+                      c.status === 'uploaded'
+                        ? t.emeraldSoft
+                        : c.status === 'uploading'
+                        ? t.amberSoft
+                        : t.crimsonSoft,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.badgeText,
+                    {
+                      color:
+                        c.status === 'uploaded'
+                          ? t.emerald
+                          : c.status === 'uploading'
+                          ? t.amber
+                          : t.crimson,
+                    },
+                  ]}
+                >
+                  {c.status === 'uploaded'
+                    ? 'UPLOADED'
+                    : c.status === 'uploading'
+                    ? 'UPLOADING'
+                    : 'RETRYING'}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      <Modal visible={cameraOpen} animationType="slide" onRequestClose={() => setCameraOpen(false)}>
+        <View style={styles.cameraModal}>
+          <CameraView ref={cameraRef} style={styles.cameraView} facing="back" />
+          <View style={styles.cameraControls}>
+            <Pressable onPress={() => setCameraOpen(false)} style={styles.camCancelBtn}>
+              <Text style={styles.camCancelText}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              disabled={capturingPhoto}
+              onPress={() => void snapAndUploadPhoto()}
+              style={styles.shutterBtn}
+            >
+              <View style={styles.shutterInner} />
+            </Pressable>
+            <View style={{ width: 64 }} />
           </View>
-        ) : mediaStatus === 'sent' ? (
-          <View style={[styles.actionButton, { backgroundColor: colors.accentGreenSoft, borderColor: colors.accentGreen, borderWidth: 1 }]}>
-            <MaterialCommunityIcons name="check-circle" size={20} color={colors.accentGreen} />
-            <Text style={[styles.actionButtonText, { color: colors.accentGreen, marginLeft: 6 }]}>
-              Voice Intel Synced with Responders
-            </Text>
-          </View>
-        ) : (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={startVoiceBeacon}
-            style={[styles.actionButton, { backgroundColor: colors.surfaceSubtle, borderColor: colors.cardBorder, borderWidth: 1 }]}
-          >
-            <MaterialCommunityIcons name="microphone" size={20} color={colors.accentRed} />
-            <Text style={[styles.actionButtonText, { color: colors.textPrimary, marginLeft: 6 }]}>
-              Record 10-Second Voice Beacon
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
+        </View>
+      </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingVertical: 4,
-  },
-  statusBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-  },
-  stepContainer: {
-    alignItems: 'center',
-  },
-  stepText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-  },
-  buttonRow: {
-    marginTop: 10,
-  },
-  actionButton: {
+  card: { borderRadius: 24, padding: 18 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { fontSize: 15, fontWeight: '700' },
+  sub: { fontSize: 12, lineHeight: 17, marginTop: 4 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  btn: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  btnText: { fontSize: 13, fontWeight: '700' },
+  photoBtn: {
+    minHeight: MIN_TOUCH,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+  },
+  photoBtnText: { fontSize: 13, fontWeight: '700' },
+  errorText: { fontSize: 12, marginTop: 8 },
+  clipList: { marginTop: 14, gap: 8 },
+  clipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  actionButtonText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-    color: '#FFFFFF',
+  clipLabel: { flex: 1, fontSize: 13, fontWeight: '600' },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  cameraModal: { flex: 1, backgroundColor: '#000000' },
+  cameraView: { flex: 1 },
+  cameraControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingVertical: 28,
+    backgroundColor: '#000000',
   },
+  camCancelBtn: { width: 64, minHeight: MIN_TOUCH, justifyContent: 'center' },
+  camCancelText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
+  shutterBtn: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 4,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shutterInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#FFFFFF' },
 });

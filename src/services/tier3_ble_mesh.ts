@@ -1,123 +1,149 @@
-import { BleManager, Device } from 'react-native-ble-plx';
+import { Platform, PermissionsAndroid } from 'react-native';
+import { BleManager, type Device } from 'react-native-ble-plx';
+import { PULSETRACK_BLE_SERVICE_UUID } from '../config/ble';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { useMeshStore } from '../stores/useMeshStore';
-import { useAppStore } from '../stores/useAppStore';
-import { useTelemetryStore } from '../stores/useTelemetryStore';
-import { TrappedNodePayload } from '../types';
-
-export const PULSETRACK_BLE_SERVICE_UUID = '0000FD6F-0000-1000-8000-00805F9B34FB';
-export const PULSETRACK_BLE_CHAR_UUID = '0000FD6E-0000-1000-8000-00805F9B34FB';
+import { useGroupStore } from '../stores/useGroupStore';
+import type { TrappedNodePayload } from '../types';
 
 class BleMeshService {
   private manager: BleManager | null = null;
-  private isScanning: boolean = false;
-  private isAdvertising: boolean = false;
+  private isScanning = false;
+  private initFailed = false;
 
-  constructor() {
+  private getManager(): BleManager | null {
+    // Per PRD: BLE Mesh is active on Android; iOS uses live map pins instead.
+    if (Platform.OS !== 'android') return null;
+    if (this.manager) return this.manager;
+    if (this.initFailed) return null;
     try {
       this.manager = new BleManager();
-    } catch (e) {
-      console.warn('[PulseTrack BLE] BleManager initialization bypassed (e.g. simulator).');
+      return this.manager;
+    } catch {
+      this.initFailed = true;
+      return null;
     }
   }
 
-  /**
-   * Initializes BLE scanning for emergency nodes in the neighborhood
-   */
-  public startScanning(): void {
-    if (!this.manager || this.isScanning) return;
+  public isScanningSupported(): boolean {
+    return this.getManager() !== null;
+  }
+
+  private async requestAndroidBlePermissions(): Promise<boolean> {
+    if (Platform.OS !== 'android') return false;
+    try {
+      const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : parseInt(String(Platform.Version), 10);
+      if (apiLevel >= 31) {
+        const res = await PermissionsAndroid.requestMultiple([
+          PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+          PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+        ]);
+        return (
+          res[PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN] === PermissionsAndroid.RESULTS.GRANTED &&
+          res[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] === PermissionsAndroid.RESULTS.GRANTED
+        );
+      }
+      const loc = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
+      return loc === PermissionsAndroid.RESULTS.GRANTED;
+    } catch {
+      return false;
+    }
+  }
+
+  public async startScanning(scanAllNearbyForGroup = false): Promise<boolean> {
+    const mgr = this.getManager();
+    if (!mgr) {
+      useMeshStore.getState().setRelayActive(false);
+      return false;
+    }
+    if (this.isScanning) return true;
+
+    const granted = await this.requestAndroidBlePermissions();
+    if (!granted) return false;
 
     this.isScanning = true;
-    this.manager.startDeviceScan(
-      [PULSETRACK_BLE_SERVICE_UUID],
-      { allowDuplicates: false },
-      (error, device) => {
-        if (error) {
-          console.warn('[PulseTrack BLE] Scan error:', error.message);
-          this.isScanning = false;
-          return;
-        }
+    useMeshStore.getState().setRelayActive(true);
 
-        if (device) {
-          this.handleDiscoveredDevice(device);
-        }
+    const filterUuids = scanAllNearbyForGroup ? null : [PULSETRACK_BLE_SERVICE_UUID];
+    mgr.startDeviceScan(filterUuids, { allowDuplicates: false }, (error, device) => {
+      if (error) {
+        this.isScanning = false;
+        useMeshStore.getState().setRelayActive(false);
+        return;
       }
-    );
-  }
-
-  public stopScanning(): void {
-    if (!this.manager || !this.isScanning) return;
-    this.manager.stopDeviceScan();
-    this.isScanning = false;
-  }
-
-  /**
-   * Decodes BLE advertising packets from other PulseTrack devices
-   */
-  private handleDiscoveredDevice(device: Device): void {
-    try {
-      const meshStore = useMeshStore.getState();
-      const rawData = device.serviceData?.[PULSETRACK_BLE_SERVICE_UUID];
-
-      let parsedPayload: TrappedNodePayload;
-
-      if (rawData) {
-        // Decode base64 packet
-        const decoded = atob(rawData);
-        const parts = decoded.split('|'); // e.g. "SOS|Alex Mercer|37.7749|-122.4194|85%"
-        parsedPayload = {
-          nodeId: device.id || `NODE-${Math.random().toString(36).substring(2, 7)}`,
-          victimName: parts[1] || device.name || 'Trapped Civilian',
-          latitude: parseFloat(parts[2]) || 37.7749,
-          longitude: parseFloat(parts[3]) || -122.4194,
-          batteryPct: parseInt(parts[4]) || 50,
-          timestamp: Date.now(),
-          rssi: device.rssi || -75,
-          hops: 1,
-        };
-      } else {
-        parsedPayload = {
-          nodeId: device.id,
-          victimName: device.name || 'Nearby SOS Node',
-          latitude: 37.7749 + (Math.random() - 0.5) * 0.005,
-          longitude: -122.4194 + (Math.random() - 0.5) * 0.005,
-          batteryPct: 40,
-          timestamp: Date.now(),
-          rssi: device.rssi || -80,
-          hops: 1,
-        };
+      if (device) {
+        this.handleDiscoveredDevice(device, scanAllNearbyForGroup);
       }
-
-      meshStore.addOrUpdateTrappedNode(parsedPayload);
-      meshStore.incrementRelayedCount();
-    } catch (e) {
-      console.warn('[PulseTrack BLE] Failed to parse device packet', e);
-    }
-  }
-
-  /**
-   * Broadcasts SOS beacon packet across BLE advertising channels
-   */
-  public async startAdvertisingSOS(): Promise<boolean> {
-    const emergencyStore = useEmergencyStore.getState();
-    const appStore = useAppStore.getState();
-    const telemetryStore = useTelemetryStore.getState();
-
-    emergencyStore.setActiveTier('tier3_ble');
-    this.isAdvertising = true;
-
-    // Build mesh payload string: SOS|Name|Lat|Lng|Battery%
-    const packet = `SOS|${appStore.userProfile.fullName}|${emergencyStore.coordinates.latitude.toFixed(4)}|${emergencyStore.coordinates.longitude.toFixed(4)}|${telemetryStore.batteryLevel}%`;
-
-    console.log('[PulseTrack BLE] Tier 3 Mesh Beacon broadcast started:', packet);
-
-    // In React Native bare / custom dev client with BLE peripheral plugin:
-    // Native peripheral advertising would emit this packet.
+    });
     return true;
   }
 
+  public stopScanning(): void {
+    const mgr = this.getManager();
+    if (mgr && this.isScanning) {
+      try {
+        mgr.stopDeviceScan();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.isScanning = false;
+    useMeshStore.getState().setRelayActive(false);
+  }
+
+  private handleDiscoveredDevice(device: Device, isGroupMode: boolean): void {
+    const rawData = device.serviceData?.[PULSETRACK_BLE_SERVICE_UUID];
+
+    if (isGroupMode && (device.name || device.localName || rawData)) {
+      useGroupStore.getState().upsertPeer({
+        peerId: device.id,
+        defaultName: device.localName || device.name || `Device ${device.id.slice(-4)}`,
+        rssi: device.rssi ?? null,
+        lastSeenAt: Date.now(),
+        status: rawData ? 'sos' : 'ok',
+      });
+    }
+
+    if (!rawData) return;
+
+    try {
+      const decoded = typeof atob === 'function' ? atob(rawData) : rawData;
+      const parts = decoded.split('|');
+      const lat = parseFloat(parts[2]);
+      const lng = parseFloat(parts[3]);
+      if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+
+      const payload: TrappedNodePayload = {
+        nodeId: device.id,
+        victimName: parts[1] || device.name || 'PulseTrack SOS Node',
+        latitude: lat,
+        longitude: lng,
+        batteryPct: Number.isNaN(parseInt(parts[4], 10)) ? 0 : parseInt(parts[4], 10),
+        timestamp: Date.now(),
+        rssi: device.rssi ?? undefined,
+        hops: 1,
+      };
+      useMeshStore.getState().addOrUpdateTrappedNode(payload);
+      useMeshStore.getState().incrementRelayedCount();
+    } catch {
+      /* ignore malformed */
+    }
+  }
+
+  public async startAdvertisingSOS(): Promise<boolean> {
+    const emergencyStore = useEmergencyStore.getState();
+    if (Platform.OS !== 'android') {
+      emergencyStore.setDelivery({ ble: 'unavailable' });
+      return false;
+    }
+    emergencyStore.setActiveTier('tier3_ble');
+    const scanning = await this.startScanning(false);
+    emergencyStore.setDelivery({ ble: scanning ? 'ok' : 'unavailable' });
+    return scanning;
+  }
+
   public stopAdvertising(): void {
-    this.isAdvertising = false;
+    this.stopScanning();
   }
 }
 

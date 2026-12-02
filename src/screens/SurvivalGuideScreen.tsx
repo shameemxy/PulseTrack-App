@@ -1,448 +1,240 @@
-import React, { useState, useMemo } from 'react';
-import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TextInput,
+  Pressable,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { SurvivalGuideService } from '../services/survivalGuideService';
-import { SurvivalProtocol } from '../types';
-import { GlassCard } from '../components/common/GlassCard';
+import { SurvivalGuideService, type RagAnswer } from '../services/survivalGuideService';
+import { AIThinkingIndicator } from '../components/common/AIThinkingIndicator';
 import { useAppStore } from '../stores/useAppStore';
-import { getThemeColors } from '../theme/colors';
-import { typography } from '../theme/typography';
+import { getDesignTokens, cardShadow, MIN_TOUCH } from '../theme/design';
 
 const CATEGORIES = [
-  { id: 'all', label: 'All Protocols', icon: 'all-inclusive' },
-  { id: 'earthquake', label: 'Earthquake', icon: 'image-filter-hdr' },
-  { id: 'collapse', label: 'Collapse', icon: 'domain-off' },
-  { id: 'flood', label: 'Flood / Tsunami', icon: 'waves' },
-  { id: 'fire', label: 'Fire & Smoke', icon: 'fire' },
-  { id: 'hostile', label: 'Active Threat', icon: 'shield-alert' },
-  { id: 'medical', label: 'Trauma First Aid', icon: 'medical-bag' },
+  { id: 'all', label: 'All' },
+  { id: 'medical', label: 'First Aid' },
+  { id: 'earthquake', label: 'Earthquake' },
+  { id: 'collapse', label: 'Collapse' },
+  { id: 'flood', label: 'Flood' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'general', label: 'Gas Leak' },
+  { id: 'hostile', label: 'Threat' },
 ];
 
 export const SurvivalGuideScreen: React.FC = () => {
-  const navigation = useNavigation<any>();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
-  const [expandedId, setExpandedId] = useState<string | null>('proto-earthquake');
+  const navigation = useNavigation();
+  const theme = useAppStore((s) => s.theme);
+  const t = getDesignTokens(theme);
 
-  const theme = useAppStore((state) => state.theme);
-  const colors = getThemeColors(theme);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('all');
+  const [expandedId, setExpandedId] = useState<string | null>('proto-bleeding');
+  const [asking, setAsking] = useState(false);
+  const [ragResult, setRagResult] = useState<RagAnswer | null>(null);
 
-  const filteredProtocols = useMemo(() => {
-    let results: SurvivalProtocol[];
-    if (searchQuery.trim().length > 0) {
-      results = SurvivalGuideService.search(searchQuery);
-      if (selectedCategory !== 'all') {
-        results = results.filter((p) => p.category === selectedCategory);
-      }
-    } else {
-      results = SurvivalGuideService.getByCategory(selectedCategory);
+  const filtered = useMemo(() => {
+    const base = query.trim()
+      ? SurvivalGuideService.search(query)
+      : SurvivalGuideService.getByCategory(category);
+    return category === 'all' ? base : base.filter((p) => p.category === category);
+  }, [query, category]);
+
+  const handleAsk = async () => {
+    if (!query.trim() || asking) return;
+    setAsking(true);
+    setRagResult(null);
+    try {
+      const res = await SurvivalGuideService.askHybridAssistant(query.trim());
+      setRagResult(res);
+    } finally {
+      setAsking(false);
     }
-    return results;
-  }, [searchQuery, selectedCategory]);
-
-  const toggleExpand = (id: string) => {
-    setExpandedId((prev) => (prev === id ? null : id));
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <View style={styles.container}>
-        {/* Top Navbar */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={[styles.backBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.cardBorder }]}
-          >
-            <MaterialCommunityIcons name="arrow-left" size={20} color={colors.textPrimary} />
-          </TouchableOpacity>
-
-          <View style={styles.headerTitleContainer}>
-            <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-              Offline Survival Encyclopedia
-            </Text>
-            <View style={styles.zeroNetBadge}>
-              <MaterialCommunityIcons name="cloud-off-outline" size={12} color="#10B981" />
-              <Text style={styles.zeroNetText}>100% OFFLINE • ZERO NETWORK</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Instant Fuzzy Search Bar */}
-        <View style={[styles.searchBar, { backgroundColor: colors.surfaceSubtle, borderColor: colors.cardBorder }]}>
-          <MaterialCommunityIcons name="magnify" size={22} color={colors.accentCyan} />
-          <TextInput
-            placeholder="Search keywords: 'rubble', 'bleeding', 'gas'..."
-            placeholderTextColor={colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            style={[styles.searchInput, { color: colors.textPrimary }]}
-            clearButtonMode="while-editing"
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <MaterialCommunityIcons name="close-circle" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Category Pills Carousel */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryScroll}
+    <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={[styles.backBtn, { backgroundColor: t.card }, cardShadow(t.isDark)]}
         >
-          {CATEGORIES.map((cat) => {
-            const isSelected = selectedCategory === cat.id;
+          <MaterialCommunityIcons name="chevron-left" size={22} color={t.textPrimary} />
+        </Pressable>
+        <View style={styles.flex}>
+          <Text style={[styles.title, { color: t.textPrimary }]}>Survival Assistant</Text>
+          <Text style={[styles.sub, { color: t.emerald }]}>OFFLINE PROTOCOLS + ONLINE AI RAG</Text>
+        </View>
+      </View>
+
+      <View style={styles.searchWrap}>
+        <View style={[styles.searchBox, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <MaterialCommunityIcons name="magnify" size={20} color={t.textMuted} />
+          <TextInput
+            value={query}
+            onChangeText={(txt) => {
+              setQuery(txt);
+              if (!txt.trim()) setRagResult(null);
+            }}
+            placeholder="Ask or search: 'snakebite', 'bleeding', 'gas'..."
+            placeholderTextColor={t.textMuted}
+            returnKeyType="search"
+            onSubmitEditing={() => void handleAsk()}
+            style={[styles.searchInput, { color: t.textPrimary }]}
+          />
+          {query.trim().length > 0 ? (
+            <Pressable
+              disabled={asking}
+              onPress={() => void handleAsk()}
+              style={[styles.askBtn, { backgroundColor: t.primaryBg }]}
+            >
+              <Text style={[styles.askText, { color: t.primaryText }]}>Ask AI</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          {CATEGORIES.map((c) => {
+            const active = category === c.id;
             return (
-              <TouchableOpacity
-                key={cat.id}
-                onPress={() => setSelectedCategory(cat.id)}
+              <Pressable
+                key={c.id}
+                onPress={() => setCategory(c.id)}
                 style={[
-                  styles.catPill,
-                  {
-                    backgroundColor: isSelected ? colors.accentCyanSoft : colors.surfaceSubtle,
-                    borderColor: isSelected ? colors.accentCyan : colors.cardBorder,
-                  },
+                  styles.chip,
+                  { backgroundColor: active ? t.primaryBg : t.card },
                 ]}
               >
-                <MaterialCommunityIcons
-                  name={cat.icon as any}
-                  size={14}
-                  color={isSelected ? colors.accentCyan : colors.textSecondary}
-                />
                 <Text
                   style={[
-                    styles.catPillText,
-                    { color: isSelected ? colors.accentCyan : colors.textPrimary },
+                    styles.chipText,
+                    { color: active ? t.primaryText : t.textSecondary },
                   ]}
                 >
-                  {cat.label}
+                  {c.label}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             );
           })}
         </ScrollView>
+      </View>
 
-        {/* Protocol Cards List */}
-        <ScrollView
-          contentContainerStyle={styles.cardsList}
-          showsVerticalScrollIndicator={false}
-        >
-          {filteredProtocols.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <MaterialCommunityIcons name="text-search" size={48} color={colors.textMuted} />
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                No offline protocols matched '{searchQuery}'.
-              </Text>
-              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                Try broader keywords like 'water', 'fire', 'chest', or 'shock'.
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {asking ? (
+          <AIThinkingIndicator
+            stages={[
+              'Searching offline NDMA/WHO corpus...',
+              'Grounding response with Gemini AI...',
+              'Formatting calm emergency steps...',
+            ]}
+          />
+        ) : null}
+
+        {ragResult ? (
+          <View style={[styles.ragCard, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+            <View style={styles.ragHead}>
+              <MaterialCommunityIcons
+                name={ragResult.mode === 'online_ai' ? 'shimmer' : 'cloud-off-outline'}
+                size={16}
+                color={ragResult.mode === 'online_ai' ? t.blue : t.emerald}
+              />
+              <Text
+                style={[
+                  styles.ragTag,
+                  { color: ragResult.mode === 'online_ai' ? t.blue : t.emerald },
+                ]}
+              >
+                {ragResult.mode === 'online_ai' ? 'GEMINI AI GUIDANCE (GROUNDED)' : 'INSTANT OFFLINE PROTOCOL'}
               </Text>
             </View>
-          ) : (
-            filteredProtocols.map((protocol) => {
-              const isExpanded = expandedId === protocol.id;
-              return (
-                <TouchableOpacity
-                  key={protocol.id}
-                  activeOpacity={0.9}
-                  onPress={() => toggleExpand(protocol.id)}
-                  style={styles.cardWrapper}
-                >
-                  <GlassCard>
-                    <View style={styles.cardHeader}>
-                      <View style={styles.cardHeaderLeft}>
-                        <View
-                          style={[
-                            styles.categoryBadge,
-                            {
-                              backgroundColor:
-                                protocol.category === 'earthquake' || protocol.category === 'collapse'
-                                  ? colors.accentYellowSoft
-                                  : protocol.category === 'hostile' || protocol.category === 'fire'
-                                  ? colors.accentRedSoft
-                                  : colors.accentCyanSoft,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.categoryBadgeText,
-                              {
-                                color:
-                                  protocol.category === 'earthquake' || protocol.category === 'collapse'
-                                    ? colors.accentYellow
-                                    : protocol.category === 'hostile' || protocol.category === 'fire'
-                                    ? colors.accentRed
-                                    : colors.accentCyan,
-                              },
-                            ]}
-                          >
-                            {protocol.category.toUpperCase()}
-                          </Text>
-                        </View>
-                        <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-                          {protocol.title}
-                        </Text>
-                      </View>
+            <Text style={[styles.ragAnswer, { color: t.textPrimary }]}>{ragResult.answer}</Text>
+          </View>
+        ) : null}
 
-                      <MaterialCommunityIcons
-                        name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                        size={22}
-                        color={colors.textMuted}
-                      />
-                    </View>
+        {filtered.map((p) => {
+          const open = expandedId === p.id;
+          return (
+            <View key={p.id} style={[styles.protoCard, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+              <Pressable
+                onPress={() => setExpandedId(open ? null : p.id)}
+                style={styles.protoHead}
+              >
+                <View style={styles.flex}>
+                  <Text style={[styles.protoTitle, { color: t.textPrimary }]}>{p.title}</Text>
+                  <Text style={[styles.protoSummary, { color: t.textSecondary }]}>{p.summary}</Text>
+                </View>
+                <MaterialCommunityIcons
+                  name={open ? 'chevron-up' : 'chevron-down'}
+                  size={22}
+                  color={t.textMuted}
+                />
+              </Pressable>
 
-                    <Text style={[styles.cardSummary, { color: colors.textSecondary }]}>
-                      {protocol.summary}
+              {open ? (
+                <View style={[styles.protoBody, { borderTopColor: t.divider }]}>
+                  <Text style={[styles.blockLabel, { color: t.blue }]}>CRITICAL STEPS</Text>
+                  {p.criticalSteps.map((step, i) => (
+                    <Text key={i} style={[styles.stepLine, { color: t.textPrimary }]}>
+                      {i + 1}. {step}
                     </Text>
+                  ))}
 
-                    {/* Expanded Critical Action Steps */}
-                    {isExpanded && (
-                      <View style={styles.expandedContent}>
-                        <View style={styles.sectionBlock}>
-                          <Text style={[styles.sectionTitle, { color: colors.accentYellow }]}>
-                            ⚡ CRITICAL ACTION CHECKLIST
-                          </Text>
-                          {protocol.criticalSteps.map((step, idx) => (
-                            <View key={idx} style={styles.stepRow}>
-                              <Text style={[styles.stepNumber, { color: colors.accentYellow }]}>
-                                {idx + 1}.
-                              </Text>
-                              <Text style={[styles.stepText, { color: colors.textPrimary }]}>
-                                {step}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
+                  <Text style={[styles.blockLabel, { color: t.emerald, marginTop: 10 }]}>DO</Text>
+                  {p.dos.map((d, i) => (
+                    <Text key={i} style={[styles.bulletLine, { color: t.textSecondary }]}>- {d}</Text>
+                  ))}
 
-                        {/* DOs & DONTs Split */}
-                        <View style={styles.dosDontsRow}>
-                          <View style={[styles.doBox, { backgroundColor: colors.accentGreenSoft, borderColor: colors.accentGreen }]}>
-                            <Text style={[styles.doTitle, { color: colors.accentGreen }]}>
-                              ✓ DO THIS
-                            </Text>
-                            {protocol.dos.map((item, idx) => (
-                              <Text key={idx} style={[styles.bulletItem, { color: colors.textPrimary }]}>
-                                • {item}
-                              </Text>
-                            ))}
-                          </View>
-
-                          <View style={[styles.dontBox, { backgroundColor: colors.accentRedSoft, borderColor: colors.accentRed }]}>
-                            <Text style={[styles.dontTitle, { color: colors.accentRed }]}>
-                              ✕ DO NOT DO
-                            </Text>
-                            {protocol.donts.map((item, idx) => (
-                              <Text key={idx} style={[styles.bulletItem, { color: colors.textPrimary }]}>
-                                • {item}
-                              </Text>
-                            ))}
-                          </View>
-                        </View>
-                      </View>
-                    )}
-                  </GlassCard>
-                </TouchableOpacity>
-              );
-            })
-          )}
-        </ScrollView>
-      </View>
+                  <Text style={[styles.blockLabel, { color: t.crimson, marginTop: 10 }]}>DO NOT</Text>
+                  {p.donts.map((d, i) => (
+                    <Text key={i} style={[styles.bulletLine, { color: t.textSecondary }]}>- {d}</Text>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
+      </ScrollView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-    paddingHorizontal: 16,
-  },
-  header: {
+  flex: { flex: 1 },
+  safe: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12 },
+  backBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 18, fontWeight: '700' },
+  sub: { fontSize: 10, fontWeight: '800', letterSpacing: 0.9, marginTop: 2 },
+  searchWrap: { paddingHorizontal: 18, gap: 10 },
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitleContainer: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  headerTitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.base,
-    fontWeight: typography.weights.bold,
-  },
-  zeroNetBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  },
-  zeroNetText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#10B981',
-    letterSpacing: 0.5,
-  },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    marginBottom: 10,
-  },
-  searchInput: {
-    flex: 1,
-    marginLeft: 8,
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.sm,
-  },
-  categoryScroll: {
-    paddingBottom: 10,
     gap: 8,
+    minHeight: MIN_TOUCH + 2,
+    borderRadius: 18,
+    paddingHorizontal: 14,
   },
-  catPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  catPillText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.semiBold,
-  },
-  cardsList: {
-    paddingBottom: 40,
-  },
-  cardWrapper: {
-    marginBottom: 12,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 6,
-  },
-  cardHeaderLeft: {
-    flex: 1,
-    marginRight: 8,
-  },
-  categoryBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginBottom: 4,
-  },
-  categoryBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  cardTitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.sm + 1,
-    fontWeight: typography.weights.bold,
-  },
-  cardSummary: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    lineHeight: 18,
-  },
-  expandedContent: {
-    marginTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(100, 116, 139, 0.15)',
-    paddingTop: 12,
-  },
-  sectionBlock: {
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.black,
-    letterSpacing: 0.8,
-    marginBottom: 8,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    marginBottom: 6,
-  },
-  stepNumber: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.black,
-    width: 20,
-  },
-  stepText: {
-    flex: 1,
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-    lineHeight: 18,
-  },
-  dosDontsRow: {
-    gap: 8,
-    marginTop: 4,
-  },
-  doBox: {
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  doTitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 1,
-    fontWeight: typography.weights.black,
-    marginBottom: 4,
-  },
-  dontBox: {
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  dontTitle: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 1,
-    fontWeight: typography.weights.black,
-    marginBottom: 4,
-  },
-  bulletItem: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 1,
-    lineHeight: 16,
-    marginBottom: 3,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    gap: 8,
-  },
-  emptyText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-  },
-  emptySub: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs,
-  },
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 10 },
+  askBtn: { paddingHorizontal: 12, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  askText: { fontSize: 12, fontWeight: '700' },
+  chips: { gap: 8, paddingBottom: 6 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  body: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 36, gap: 12 },
+  ragCard: { borderRadius: 22, padding: 18 },
+  ragHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  ragTag: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+  ragAnswer: { fontSize: 14, lineHeight: 21 },
+  protoCard: { borderRadius: 22, padding: 16 },
+  protoHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  protoTitle: { fontSize: 15, fontWeight: '700' },
+  protoSummary: { fontSize: 12, lineHeight: 17, marginTop: 3 },
+  protoBody: { marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  blockLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginBottom: 6 },
+  stepLine: { fontSize: 13, lineHeight: 20, marginBottom: 4 },
+  bulletLine: { fontSize: 13, lineHeight: 19, marginBottom: 4 },
 });

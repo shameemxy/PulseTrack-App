@@ -2,44 +2,40 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 import { isBackendConfigured } from '../config/env';
+import { useAppStore } from '../stores/useAppStore';
+import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { writeIncident, resolveIncidentRemote, type IncidentWriteJob } from './supabase';
 
-/**
- * Durable offline outbox. Every emergency write is stored in AsyncStorage
- * BEFORE the first network attempt, so a crash, a dead connection or an app
- * kill never loses the alert. Writes are idempotent (client-generated ids,
- * unique violations treated as success), so retries cannot duplicate rows.
- *
- * Note on the family link token: the raw token lives in the SMS body, and only
- * its hash is queued here, so the outbox holds no usable secret.
- */
-
-const OUTBOX_KEY = 'pulsetrack.outbox.v1';
+const OUTBOX_KEY = 'pulsetrack.outbox.v2';
 const MAX_ATTEMPTS = 12;
-const MIN_RETRY_GAP_MS = 5_000;
+const MIN_RETRY_GAP_MS = 4_000;
 
 export type OutboxEntry =
   | { type: 'incident'; id: string; job: IncidentWriteJob; attempts: number; lastAttemptAt: number; enqueuedAt: number }
   | { type: 'resolve'; id: string; incidentId: string; attempts: number; lastAttemptAt: number; enqueuedAt: number };
 
-export type OutboxListener = (event: { type: 'sent' | 'failed' | 'blocked'; entry: OutboxEntry; message?: string }) => void;
+export type OutboxListener = (event: {
+  type: 'sent' | 'failed' | 'blocked' | 'retry';
+  entry: OutboxEntry;
+  message?: string;
+}) => void;
 
 const listeners = new Set<OutboxListener>();
 export function subscribeOutbox(listener: OutboxListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
 function emit(event: Parameters<OutboxListener>[0]) {
   listeners.forEach((l) => {
     try {
       l(event);
     } catch {
-      /* a listener must never break the flush loop */
+      /* ignore */
     }
   });
 }
 
-// Serialize all read-modify-write cycles on the stored queue.
 let queueLock: Promise<unknown> = Promise.resolve();
 function withLock<T>(fn: () => Promise<T>): Promise<T> {
   const next = queueLock.then(fn, fn);
@@ -99,20 +95,24 @@ export function enqueueResolve(incidentId: string): Promise<void> {
 
 let flushing = false;
 
-/**
- * Attempts every queued entry once. Incidents always go before resolves so a
- * resolve can never race ahead of its own incident row.
- * @param force ignore the per-entry retry gap (used right after enqueue)
- */
-export async function flushOutbox(force = false): Promise<{ sent: number; remaining: number }> {
+export async function flushOutbox(
+  force = false
+): Promise<{ sent: number; remaining: number; lastError: string | null }> {
   if (flushing || !isBackendConfigured) {
-    return { sent: 0, remaining: await getPendingCount() };
+    return {
+      sent: 0,
+      remaining: await getPendingCount(),
+      lastError: isBackendConfigured ? null : 'Supabase keys missing in .env',
+    };
   }
   flushing = true;
   let sent = 0;
+  let lastError: string | null = null;
   try {
     const snapshot = await withLock(readQueue);
-    const ordered = [...snapshot].sort((a, b) => (a.type === b.type ? a.enqueuedAt - b.enqueuedAt : a.type === 'incident' ? -1 : 1));
+    const ordered = [...snapshot].sort((a, b) =>
+      a.type === b.type ? a.enqueuedAt - b.enqueuedAt : a.type === 'incident' ? -1 : 1
+    );
 
     for (const entry of ordered) {
       if (!force && Date.now() - entry.lastAttemptAt < MIN_RETRY_GAP_MS) continue;
@@ -127,25 +127,51 @@ export async function flushOutbox(force = false): Promise<{ sent: number; remain
         const idx = queue.findIndex((e) => e.id === entry.id);
         if (idx === -1) return;
 
+        const em = useEmergencyStore.getState();
+
         if (result.kind === 'ok') {
           queue.splice(idx, 1);
           sent += 1;
+          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
+            em.setDelivery({ cloud: 'ok' });
+            em.setCloudError(null);
+            em.addTimelineEvent({
+              label: 'Delivered to Command Center',
+              detail: 'Incident synced to Supabase & AI triage invoked',
+              source: 'cloud',
+              status: 'ok',
+            });
+          }
           emit({ type: 'sent', entry });
         } else if (result.kind === 'permanent') {
-          // Do not retry rows the server will never accept; surface it instead.
+          lastError = result.message;
           queue.splice(idx, 1);
+          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
+            em.setDelivery({ cloud: 'failed' });
+            em.setCloudError(result.message);
+            em.addTimelineEvent({
+              label: 'Cloud sync failed',
+              detail: result.message,
+              source: 'cloud',
+              status: 'error',
+            });
+          }
           emit({ type: 'failed', entry, message: result.message });
         } else if (result.kind === 'blocked') {
+          lastError = result.message;
+          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
+            em.setDelivery({ cloud: 'unavailable' });
+            em.setCloudError(result.message);
+          }
           emit({ type: 'blocked', entry, message: result.message });
         } else {
-          const attempts = queue[idx].attempts + 1;
-          if (attempts >= MAX_ATTEMPTS) {
-            // Keep the entry (an SOS must not be silently dropped), but stop
-            // hammering: it retries again on the next foreground/connectivity event.
-            queue[idx] = { ...queue[idx], attempts: MAX_ATTEMPTS - 1, lastAttemptAt: Date.now() };
-          } else {
-            queue[idx] = { ...queue[idx], attempts, lastAttemptAt: Date.now() };
+          lastError = result.message;
+          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
+            em.setCloudError(result.message);
           }
+          const attempts = Math.min(MAX_ATTEMPTS - 1, queue[idx].attempts + 1);
+          queue[idx] = { ...queue[idx], attempts, lastAttemptAt: Date.now() };
+          emit({ type: 'retry', entry, message: result.message });
         }
         await writeQueue(queue);
       });
@@ -153,27 +179,36 @@ export async function flushOutbox(force = false): Promise<{ sent: number; remain
   } finally {
     flushing = false;
   }
-  return { sent, remaining: await getPendingCount() };
+  return { sent, remaining: await getPendingCount(), lastError };
 }
 
 let started = false;
 
-/** Call once at app start. Retries when connectivity returns and on foreground. */
 export function startOutboxWatcher(): () => void {
   if (started) return () => undefined;
   started = true;
 
   const netUnsub = NetInfo.addEventListener((state) => {
-    if (state.isConnected && state.isInternetReachable !== false) {
+    const connected = Boolean(state.isConnected) && state.isInternetReachable !== false;
+    if (!connected) {
+      useAppStore.getState().setNetworkQuality('offline');
+    } else if (state.type === 'cellular' && state.details && 'cellularGeneration' in state.details) {
+      const gen = String((state.details as { cellularGeneration?: string }).cellularGeneration ?? '');
+      useAppStore.getState().setNetworkQuality(gen === '2g' || gen === '3g' ? 'weak' : 'strong');
+      void flushOutbox();
+    } else {
+      useAppStore.getState().setNetworkQuality('strong');
       void flushOutbox();
     }
   });
+
   const appSub = AppState.addEventListener('change', (s) => {
     if (s === 'active') void flushOutbox();
   });
+
   const interval = setInterval(() => {
     void flushOutbox();
-  }, 30_000);
+  }, 20_000);
 
   void flushOutbox();
 

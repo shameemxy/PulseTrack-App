@@ -8,6 +8,7 @@ import { useEmergencyStore } from './src/stores/useEmergencyStore';
 import { telemetryService } from './src/services/telemetry';
 import { bleMeshService } from './src/services/tier3_ble_mesh';
 import { startOutboxWatcher } from './src/services/outbox';
+import { startLocationHeartbeat } from './src/services/locationHeartbeat';
 import { syncProfileIfNeeded } from './src/services/profileSync';
 
 const PROFILE_SYNC_RETRY_MS = 60_000;
@@ -21,6 +22,7 @@ export default function App() {
   const profileHydrated = useProfileStore((state) => state.hasHydrated);
 
   useEffect(() => startOutboxWatcher(), []);
+  useEffect(() => startLocationHeartbeat(), []);
 
   useEffect(() => {
     if (!profileHydrated) return;

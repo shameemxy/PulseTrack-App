@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { KeyboardSafe } from '../common/KeyboardSafe';
 import { View, Text, TouchableOpacity, Modal, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppStore } from '../../stores/useAppStore';
@@ -50,7 +51,7 @@ export const IntelCaptureModal: React.FC<IntelCaptureModalProps> = ({ visible, o
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <KeyboardSafe style={styles.backdrop}>
         <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -137,7 +138,7 @@ export const IntelCaptureModal: React.FC<IntelCaptureModalProps> = ({ visible, o
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardSafe>
     </Modal>
   );
 };

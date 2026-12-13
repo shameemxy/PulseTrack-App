@@ -15,6 +15,7 @@ import type {
   UserProfileMode,
 } from '../types';
 import { useAppStore } from './useAppStore';
+import { snapshotPeaks, resetPeaks, type PeakSnapshot } from '../services/peakTracker';
 
 const IDLE_DELIVERY: DeliveryState = { cloud: 'idle', sms: 'idle', ble: 'idle' };
 const ABORT_COOLDOWN_MS = 15_000;
@@ -30,8 +31,12 @@ interface EmergencyState {
   isEmergencyActive: boolean;
   isDuressSilent: boolean;
   abortCountdownSec: number | null;
+  /** Wall-clock deadline (epoch ms) of the abort countdown; survives JS timer throttling in the background. */
+  countdownDeadlineAt: number | null;
   abortReason: string | null;
   abortCooldownUntil: number;
+  /** Sensor peaks captured when the trigger fired (not the calm reading at dispatch time). */
+  triggerPeaks: PeakSnapshot | null;
   activeIncidentId: string | null;
   activeAlertId: string | null;
   triggerReason: string | null;
@@ -60,9 +65,12 @@ interface EmergencyState {
   /** Chronological Incident Confidence Timeline */
   timeline: TimelineEvent[];
 
-  startAbortCountdown: (reason: string, seconds?: number, bypassCooldown?: boolean) => void;
+  /** Returns false when the countdown could not start (SOS active, already counting, or cooldown). */
+  startAbortCountdown: (reason: string, seconds?: number, bypassCooldown?: boolean) => boolean;
   tickAbortCountdown: () => number | null;
   cancelAbortCountdown: () => void;
+  /** Countdown reached zero: close it for dispatch while keeping the trigger-time sensor peaks. */
+  completeAbortCountdown: () => void;
   triggerEmergency: (reason?: string) => string;
   resolveEmergency: () => void;
   activateDuressSilent: () => void;
@@ -113,8 +121,10 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
   isEmergencyActive: false,
   isDuressSilent: false,
   abortCountdownSec: null,
+  countdownDeadlineAt: null,
   abortReason: null,
   abortCooldownUntil: 0,
+  triggerPeaks: null,
   activeIncidentId: null,
   activeAlertId: null,
   triggerReason: null,
@@ -147,12 +157,14 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
 
   startAbortCountdown: (reason, seconds = 10, bypassCooldown = false) => {
     const state = get();
-    if (state.isEmergencyActive || state.abortCountdownSec !== null) return;
-    if (!bypassCooldown && Date.now() < state.abortCooldownUntil) return;
+    if (state.isEmergencyActive || state.abortCountdownSec !== null) return false;
+    if (!bypassCooldown && Date.now() < state.abortCooldownUntil) return false;
     const isRoute = reason.includes('ROUTE');
     const confidence = isRoute ? 82 : reason.includes('IMPACT') ? 76 : 72;
     set({
       abortCountdownSec: seconds,
+      countdownDeadlineAt: Date.now() + seconds * 1000,
+      triggerPeaks: snapshotPeaks(),
       abortReason: reason,
       timeline: [
         makeEvent({
@@ -164,21 +176,37 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
         }),
       ],
     });
+    return true;
   },
 
+  /** Recomputes the remaining whole seconds from the wall-clock deadline (never drifts, never pauses). */
   tickAbortCountdown: () => {
-    const cur = get().abortCountdownSec;
+    const { abortCountdownSec: cur, countdownDeadlineAt } = get();
     if (cur === null) return null;
-    const next = Math.max(0, cur - 1);
-    set({ abortCountdownSec: next });
+    const next =
+      countdownDeadlineAt === null
+        ? Math.max(0, cur - 1)
+        : Math.max(0, Math.ceil((countdownDeadlineAt - Date.now()) / 1000));
+    if (next !== cur) set({ abortCountdownSec: next });
     return next;
   },
 
-  cancelAbortCountdown: () =>
+  cancelAbortCountdown: () => {
+    resetPeaks();
     set({
       abortCountdownSec: null,
+      countdownDeadlineAt: null,
+      triggerPeaks: null,
       abortReason: null,
       abortCooldownUntil: Date.now() + ABORT_COOLDOWN_MS,
+    });
+  },
+
+  completeAbortCountdown: () =>
+    set({
+      abortCountdownSec: null,
+      countdownDeadlineAt: null,
+      abortReason: null,
     }),
 
   triggerEmergency: (reason) => {
@@ -203,6 +231,8 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
       isEmergencyActive: true,
       isDuressSilent: false,
       abortCountdownSec: null,
+      countdownDeadlineAt: null,
+      triggerPeaks: get().triggerPeaks ?? snapshotPeaks(),
       abortReason: null,
       activeIncidentId: incidentId,
       activeAlertId: incidentId.slice(0, 8).toUpperCase(),
@@ -223,10 +253,13 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
   },
 
   resolveEmergency: () => {
+    resetPeaks();
     set({
       isEmergencyActive: false,
       isDuressSilent: false,
       abortCountdownSec: null,
+      countdownDeadlineAt: null,
+      triggerPeaks: null,
       abortReason: null,
       abortCooldownUntil: Date.now() + ABORT_COOLDOWN_MS,
       activeIncidentId: null,
@@ -265,6 +298,10 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     set({ isStealthMode: active });
     if (active) {
       set({ isSirenRinging: false });
+      // A lit lock-screen SOS card would reveal the alert to an onlooker: remove it when stealth turns on.
+      void import('../services/lockScreenCard')
+        .then((m) => m.dismissAndroidLockScreenCard())
+        .catch(() => undefined);
     }
   },
 

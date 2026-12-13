@@ -1,3 +1,5 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -13,12 +15,33 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/** CCAI exposes live victim telemetry, so only signed-in responders may call it. */
+async function requireResponder(req: Request): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { ok: false, status: 401, error: 'Missing bearer token' };
+
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) return { ok: false, status: 401, error: 'Invalid or expired session' };
+
+  const { data: responder } = await admin
+    .from('responders')
+    .select('user_id')
+    .eq('user_id', data.user.id)
+    .maybeSingle();
+  if (!responder) return { ok: false, status: 403, error: 'Responder access required' };
+  return { ok: true };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   try {
+    const auth = await requireResponder(req);
+    if (!auth.ok) return json({ answer: null, error: auth.error }, auth.status);
+
     const { query, incidents = [], focusIncident = null } = await req.json();
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
 

@@ -4,26 +4,50 @@ import { AppState } from 'react-native';
 import { isBackendConfigured } from '../config/env';
 import { useAppStore } from '../stores/useAppStore';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
-import { writeIncident, resolveIncidentRemote, type IncidentWriteJob } from './supabase';
+import {
+  writeIncident,
+  resolveIncidentRemote,
+  flagDuressRemote,
+  updateIncidentLocationRemote,
+  type IncidentWriteJob,
+  type LocationHeartbeat,
+  type LocationWriteResult,
+} from './supabase';
+import { runMediaJob, type MediaJob } from './mediaJob';
+import { backoffMs, selectRunnable } from './outboxOrder';
 
-const OUTBOX_KEY = 'pulsetrack.outbox.v2';
-const MAX_ATTEMPTS = 12;
-const MIN_RETRY_GAP_MS = 4_000;
+const OUTBOX_KEY = 'pulsetrack.outbox.v3';
+const LEGACY_OUTBOX_KEY = 'pulsetrack.outbox.v2';
+const MAX_MEDIA_ATTEMPTS = 12;
+const MAX_LOCATION_ATTEMPTS = 3;
+
+interface BaseEntry {
+  id: string;
+  incidentId: string;
+  attempts: number;
+  lastAttemptAt: number;
+  /** Earliest time the next attempt may run (exponential backoff). */
+  nextAttemptAt: number;
+  enqueuedAt: number;
+}
 
 export type OutboxEntry =
-  | { type: 'incident'; id: string; job: IncidentWriteJob; attempts: number; lastAttemptAt: number; enqueuedAt: number }
-  | { type: 'resolve'; id: string; incidentId: string; attempts: number; lastAttemptAt: number; enqueuedAt: number };
+  | (BaseEntry & { type: 'incident'; job: IncidentWriteJob })
+  | (BaseEntry & { type: 'media'; media: MediaJob })
+  | (BaseEntry & { type: 'duress' })
+  | (BaseEntry & { type: 'location'; heartbeat: LocationHeartbeat })
+  | (BaseEntry & { type: 'resolve' });
 
-export type OutboxListener = (event: {
-  type: 'sent' | 'failed' | 'blocked' | 'retry';
-  entry: OutboxEntry;
-  message?: string;
-}) => void;
+export type OutboxEventType = 'sent' | 'failed' | 'blocked' | 'retry' | 'closed';
+
+export type OutboxListener = (event: { type: OutboxEventType; entry: OutboxEntry; message?: string }) => void;
 
 const listeners = new Set<OutboxListener>();
 export function subscribeOutbox(listener: OutboxListener): () => void {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 function emit(event: Parameters<OutboxListener>[0]) {
@@ -36,6 +60,9 @@ function emit(event: Parameters<OutboxListener>[0]) {
   });
 }
 
+export const mediaEntryId = (job: Pick<MediaJob, 'incidentId' | 'fileId'>) =>
+  `media:${job.incidentId}:${job.fileId}`;
+
 let queueLock: Promise<unknown> = Promise.resolve();
 function withLock<T>(fn: () => Promise<T>): Promise<T> {
   const next = queueLock.then(fn, fn);
@@ -43,10 +70,40 @@ function withLock<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** v2 -> v3: only `incident` and `resolve` existed; give them an incidentId and a backoff timestamp. */
+async function migrateLegacyQueue(): Promise<OutboxEntry[]> {
+  try {
+    const raw = await AsyncStorage.getItem(LEGACY_OUTBOX_KEY);
+    if (!raw) return [];
+    const legacy = JSON.parse(raw) as Record<string, unknown>[];
+    const out: OutboxEntry[] = [];
+    for (const e of legacy) {
+      const base = {
+        attempts: Number(e.attempts ?? 0),
+        lastAttemptAt: Number(e.lastAttemptAt ?? 0),
+        nextAttemptAt: 0,
+        enqueuedAt: Number(e.enqueuedAt ?? Date.now()),
+      };
+      if (e.type === 'incident' && e.job) {
+        const job = e.job as IncidentWriteJob;
+        out.push({ ...base, type: 'incident', id: `incident:${job.incidentId}`, incidentId: job.incidentId, job });
+      } else if (e.type === 'resolve' && typeof e.incidentId === 'string') {
+        out.push({ ...base, type: 'resolve', id: `resolve:${e.incidentId}`, incidentId: e.incidentId });
+      }
+    }
+    await AsyncStorage.setItem(OUTBOX_KEY, JSON.stringify(out));
+    await AsyncStorage.removeItem(LEGACY_OUTBOX_KEY);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 async function readQueue(): Promise<OutboxEntry[]> {
   try {
     const raw = await AsyncStorage.getItem(OUTBOX_KEY);
-    return raw ? (JSON.parse(raw) as OutboxEntry[]) : [];
+    if (raw) return JSON.parse(raw) as OutboxEntry[];
+    return await migrateLegacyQueue();
   } catch {
     return [];
   }
@@ -60,79 +117,107 @@ export async function getPendingCount(): Promise<number> {
   return (await readQueue()).length;
 }
 
-export function enqueueIncident(job: IncidentWriteJob): Promise<void> {
+const deliveredIncidents = new Set<string>();
+
+/** True once the incident row for this id has been written to the backend during this app session. */
+export function wasIncidentDelivered(incidentId: string): boolean {
+  return deliveredIncidents.has(incidentId);
+}
+
+function fresh(): Pick<BaseEntry, 'attempts' | 'lastAttemptAt' | 'nextAttemptAt' | 'enqueuedAt'> {
+  return { attempts: 0, lastAttemptAt: 0, nextAttemptAt: 0, enqueuedAt: Date.now() };
+}
+
+function enqueue(entry: OutboxEntry): Promise<void> {
   return withLock(async () => {
     const queue = await readQueue();
-    if (queue.some((e) => e.type === 'incident' && e.id === job.incidentId)) return;
-    queue.push({
-      type: 'incident',
-      id: job.incidentId,
-      job,
-      attempts: 0,
-      lastAttemptAt: 0,
-      enqueuedAt: Date.now(),
-    });
+    if (queue.some((e) => e.id === entry.id)) return;
+    queue.push(entry);
     await writeQueue(queue);
   });
+}
+
+export function enqueueIncident(job: IncidentWriteJob): Promise<void> {
+  return enqueue({ ...fresh(), type: 'incident', id: `incident:${job.incidentId}`, incidentId: job.incidentId, job });
 }
 
 export function enqueueResolve(incidentId: string): Promise<void> {
+  return enqueue({ ...fresh(), type: 'resolve', id: `resolve:${incidentId}`, incidentId });
+}
+
+export function enqueueDuress(incidentId: string): Promise<void> {
+  return enqueue({ ...fresh(), type: 'duress', id: `duress:${incidentId}`, incidentId });
+}
+
+export function enqueueMedia(media: MediaJob): Promise<void> {
+  return enqueue({ ...fresh(), type: 'media', id: mediaEntryId(media), incidentId: media.incidentId, media });
+}
+
+/** Coalescing: only the newest heartbeat per incident is kept, and none once a resolve is queued. */
+export function enqueueLocation(incidentId: string, heartbeat: LocationHeartbeat): Promise<void> {
   return withLock(async () => {
     const queue = await readQueue();
-    const id = `resolve:${incidentId}`;
-    if (queue.some((e) => e.id === id)) return;
-    queue.push({
-      type: 'resolve',
-      id,
-      incidentId,
-      attempts: 0,
-      lastAttemptAt: 0,
-      enqueuedAt: Date.now(),
-    });
+    if (queue.some((e) => e.type === 'resolve' && e.incidentId === incidentId)) return;
+    const id = `location:${incidentId}`;
+    const idx = queue.findIndex((e) => e.id === id);
+    if (idx >= 0) {
+      const cur = queue[idx];
+      if (cur.type === 'location') queue[idx] = { ...cur, heartbeat };
+    } else {
+      queue.push({ ...fresh(), type: 'location', id, incidentId, heartbeat });
+    }
     await writeQueue(queue);
   });
 }
 
-let flushing = false;
+export interface FlushResult {
+  sent: number;
+  remaining: number;
+  lastError: string | null;
+  /** Incident ids whose incident row was written during this pass. */
+  deliveredIncidentIds: string[];
+}
 
-export async function flushOutbox(
-  force = false
-): Promise<{ sent: number; remaining: number; lastError: string | null }> {
-  if (flushing || !isBackendConfigured) {
-    return {
-      sent: 0,
-      remaining: await getPendingCount(),
-      lastError: isBackendConfigured ? null : 'Supabase keys missing in .env',
-    };
+type ExecResult = LocationWriteResult;
+
+async function execute(entry: OutboxEntry): Promise<ExecResult> {
+  switch (entry.type) {
+    case 'incident':
+      return writeIncident(entry.job);
+    case 'media':
+      return runMediaJob(entry.media);
+    case 'duress':
+      return flagDuressRemote(entry.incidentId);
+    case 'location':
+      return updateIncidentLocationRemote(entry.incidentId, entry.heartbeat);
+    case 'resolve':
+      return resolveIncidentRemote(entry.incidentId);
   }
-  flushing = true;
-  let sent = 0;
-  let lastError: string | null = null;
-  try {
-    const snapshot = await withLock(readQueue);
-    const ordered = [...snapshot].sort((a, b) =>
-      a.type === b.type ? a.enqueuedAt - b.enqueuedAt : a.type === 'incident' ? -1 : 1
-    );
+}
 
-    for (const entry of ordered) {
-      if (!force && Date.now() - entry.lastAttemptAt < MIN_RETRY_GAP_MS) continue;
+/** Applies one result to the persisted queue. Returns whether later entries of the same incident may run. */
+async function applyResult(
+  entry: OutboxEntry,
+  result: ExecResult,
+  tally: { sent: number; lastError: string | null; delivered: string[] }
+): Promise<boolean> {
+  return withLock(async () => {
+    const queue = await readQueue();
+    const idx = queue.findIndex((e) => e.id === entry.id);
+    if (idx === -1) return true;
 
-      const result =
-        entry.type === 'incident'
-          ? await writeIncident(entry.job)
-          : await resolveIncidentRemote(entry.incidentId);
+    const em = useEmergencyStore.getState();
+    const isActiveIncident = em.activeIncidentId === entry.incidentId;
+    const isIncidentRow = entry.type === 'incident';
 
-      await withLock(async () => {
-        const queue = await readQueue();
-        const idx = queue.findIndex((e) => e.id === entry.id);
-        if (idx === -1) return;
-
-        const em = useEmergencyStore.getState();
-
-        if (result.kind === 'ok') {
-          queue.splice(idx, 1);
-          sent += 1;
-          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
+    if (result.kind === 'ok' || result.kind === 'closed') {
+      queue.splice(idx, 1);
+      if (result.kind === 'ok') {
+        tally.sent += 1;
+        if (isIncidentRow) {
+          deliveredIncidents.add(entry.incidentId);
+          tally.delivered.push(entry.incidentId);
+          if (isActiveIncident) {
             em.setDelivery({ cloud: 'ok' });
             em.setCloudError(null);
             em.addTimelineEvent({
@@ -142,44 +227,121 @@ export async function flushOutbox(
               status: 'ok',
             });
           }
-          emit({ type: 'sent', entry });
-        } else if (result.kind === 'permanent') {
-          lastError = result.message;
-          queue.splice(idx, 1);
-          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
-            em.setDelivery({ cloud: 'failed' });
-            em.setCloudError(result.message);
-            em.addTimelineEvent({
-              label: 'Cloud sync failed',
-              detail: result.message,
-              source: 'cloud',
-              status: 'error',
-            });
-          }
-          emit({ type: 'failed', entry, message: result.message });
-        } else if (result.kind === 'blocked') {
-          lastError = result.message;
-          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
-            em.setDelivery({ cloud: 'unavailable' });
-            em.setCloudError(result.message);
-          }
-          emit({ type: 'blocked', entry, message: result.message });
-        } else {
-          lastError = result.message;
-          if (entry.type === 'incident' && em.activeIncidentId === entry.id) {
-            em.setCloudError(result.message);
-          }
-          const attempts = Math.min(MAX_ATTEMPTS - 1, queue[idx].attempts + 1);
-          queue[idx] = { ...queue[idx], attempts, lastAttemptAt: Date.now() };
-          emit({ type: 'retry', entry, message: result.message });
         }
-        await writeQueue(queue);
-      });
+        emit({ type: 'sent', entry });
+      } else {
+        emit({ type: 'closed', entry });
+      }
+      await writeQueue(queue);
+      return true;
     }
-  } finally {
-    flushing = false;
+
+    if (result.kind === 'permanent') {
+      tally.lastError = result.message;
+      if (isIncidentRow) {
+        // Without its incident row nothing queued behind it can ever succeed (FK / ownership checks).
+        const dependents = queue.filter((e) => e.incidentId === entry.incidentId);
+        const remaining = queue.filter((e) => e.incidentId !== entry.incidentId);
+        await writeQueue(remaining);
+        if (isActiveIncident) {
+          em.setDelivery({ cloud: 'failed' });
+          em.setCloudError(result.message);
+          em.addTimelineEvent({
+            label: 'Cloud sync failed',
+            detail: result.message,
+            source: 'cloud',
+            status: 'error',
+          });
+        }
+        dependents.forEach((d) => emit({ type: 'failed', entry: d, message: result.message }));
+        return false;
+      }
+      queue.splice(idx, 1);
+      await writeQueue(queue);
+      emit({ type: 'failed', entry, message: result.message });
+      return true;
+    }
+
+    if (result.kind === 'blocked') {
+      tally.lastError = result.message;
+      if (isIncidentRow && isActiveIncident) {
+        em.setDelivery({ cloud: 'unavailable' });
+        em.setCloudError(result.message);
+      }
+      emit({ type: 'blocked', entry, message: result.message });
+      return false;
+    }
+
+    // retry: exponential backoff, and later entries of this incident wait (FIFO)
+    tally.lastError = result.message;
+    if (isIncidentRow && isActiveIncident) em.setCloudError(result.message);
+
+    const attempts = entry.attempts + 1;
+    const exhausted =
+      (entry.type === 'media' && attempts >= MAX_MEDIA_ATTEMPTS) ||
+      (entry.type === 'location' && attempts >= MAX_LOCATION_ATTEMPTS);
+    if (exhausted) {
+      queue.splice(idx, 1);
+      await writeQueue(queue);
+      emit({ type: 'failed', entry, message: result.message });
+      return true;
+    }
+
+    const now = Date.now();
+    queue[idx] = { ...queue[idx], attempts, lastAttemptAt: now, nextAttemptAt: now + backoffMs(attempts) };
+    await writeQueue(queue);
+    emit({ type: 'retry', entry, message: result.message });
+    return false;
+  });
+}
+
+async function runFlush(force: boolean): Promise<FlushResult> {
+  if (!isBackendConfigured) {
+    return {
+      sent: 0,
+      remaining: await getPendingCount(),
+      lastError: 'Supabase keys missing in .env',
+      deliveredIncidentIds: [],
+    };
   }
-  return { sent, remaining: await getPendingCount(), lastError };
+
+  const tally = { sent: 0, lastError: null as string | null, delivered: [] as string[] };
+  const snapshot = await withLock(readQueue);
+  const runnable = selectRunnable(snapshot, Date.now(), force);
+  const stalled = new Set<string>();
+
+  for (const entry of runnable) {
+    if (stalled.has(entry.incidentId)) continue; // FIFO: an earlier entry of this incident did not complete
+    const result = await execute(entry);
+    const mayContinue = await applyResult(entry, result, tally);
+    if (!mayContinue) stalled.add(entry.incidentId);
+  }
+
+  return {
+    sent: tally.sent,
+    remaining: await getPendingCount(),
+    lastError: tally.lastError,
+    deliveredIncidentIds: tally.delivered,
+  };
+}
+
+let inFlight: Promise<FlushResult> | null = null;
+
+/**
+ * Single shared flush. A caller that arrives while a flush is running never gets a fake "nothing sent":
+ * a plain call joins the running flush, a forced call waits for it and then runs one more pass that
+ * ignores backoff (so the Tier-1 SOS path always gets an authoritative result).
+ */
+export function flushOutbox(force = false): Promise<FlushResult> {
+  if (inFlight) {
+    const current = inFlight;
+    return force ? current.then(() => flushOutbox(true)) : current;
+  }
+  const run: Promise<FlushResult> = runFlush(force).finally(() => {
+    if (inFlight === run) inFlight = null;
+  });
+  inFlight = run;
+  return run;
 }
 
 let started = false;

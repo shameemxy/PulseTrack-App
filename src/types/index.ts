@@ -25,6 +25,9 @@ export type DeliveryChannelState =
   | 'failed'
   | 'unavailable';
 
+/** A queued/offline media upload as shown in the evidence list. */
+export type ClipUploadStatus = 'uploading' | 'uploaded' | 'queued' | 'failed';
+
 export interface DeliveryState {
   cloud: DeliveryChannelState;
   sms: DeliveryChannelState;
@@ -97,6 +100,9 @@ export interface IncidentPublic {
   route_destination: string | null;
   route_planned: LatLngPoint[] | null;
   route_deviated: LatLngPoint[] | null;
+  trigger_peak_ms2: number | null;
+  trigger_peak_db: number | null;
+  location_updated_at: string | null;
   claim_version: number;
   claimed_by_ai: string | null;
   acknowledged_by: string | null;

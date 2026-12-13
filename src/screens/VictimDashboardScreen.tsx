@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { KeyboardSafe } from '../components/common/KeyboardSafe';
 import { MediaStateMachine } from '../components/emergency/MediaStateMachine';
 import { IncidentTimelineCard } from '../components/emergency/IncidentTimelineCard';
 import { ZoneMap } from '../components/safe/ZoneMap';
@@ -24,13 +25,10 @@ import { useAppStore } from '../stores/useAppStore';
 import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
 import { useTelemetryStore } from '../stores/useTelemetryStore';
 import { audioSirenService } from '../services/audioSiren';
-import { enqueueResolve, flushOutbox } from '../services/outbox';
+import { enqueueResolve, enqueueDuress, flushOutbox } from '../services/outbox';
+import { verifySafePin } from '../services/safePin';
 import { triggerTier2SmsFallback } from '../services/tier2_sms';
-import {
-  supabase,
-  fetchDispatchedHelplines,
-  flagDuressRemote,
-} from '../services/supabase';
+import { supabase, fetchDispatchedHelplines } from '../services/supabase';
 import { dismissAndroidLockScreenCard } from '../services/lockScreenCard';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../theme/design';
 import { tr } from '../i18n/translations';
@@ -45,7 +43,6 @@ export const VictimDashboardScreen: React.FC = () => {
   const language = useAppStore((s) => s.language);
   const networkQuality = useAppStore((s) => s.networkQuality);
   const duressEnabled = useAppStore((s) => s.duressEnabled);
-  const duressPin = useAppStore((s) => s.duressPin);
 
   const activeIncidentId = useEmergencyStore((s) => s.activeIncidentId);
   const activeAlertId = useEmergencyStore((s) => s.activeAlertId);
@@ -78,6 +75,8 @@ export const VictimDashboardScreen: React.FC = () => {
   const [tapHint, setTapHint] = useState(false);
   const [duressModalOpen, setDuressModalOpen] = useState(false);
   const [pinEntry, setPinEntry] = useState('');
+  /** Identical for a real cancel and a duress cancel, so an onlooker can't tell which one happened. */
+  const [showCancelled, setShowCancelled] = useState(false);
 
   // Two-Way Sync: Live Responder Acknowledgement + Incoming Helplines from Command Center
   useEffect(() => {
@@ -186,16 +185,26 @@ export const VictimDashboardScreen: React.FC = () => {
   };
 
   const handleConfirmPin = async () => {
+    const entry = pinEntry;
     setDuressModalOpen(false);
-    if (pinEntry === duressPin && activeIncidentId) {
-      await audioSirenService.stopSiren();
-      await dismissAndroidLockScreenCard();
-      void flagDuressRemote(activeIncidentId);
-      activateDuressSilent();
-      navigation.reset({ index: 0, routes: [{ name: 'ModeHub' }] });
+    setPinEntry('');
+    const genuine = await verifySafePin(entry);
+    setShowCancelled(true);
+
+    if (genuine) {
+      setTimeout(() => void finishNormalResolve(), 1800);
       return;
     }
-    await finishNormalResolve();
+
+    // Anything other than the Safe PIN (wrong PIN, blank, the duress code) looks cancelled but escalates silently.
+    await audioSirenService.stopSiren();
+    await dismissAndroidLockScreenCard();
+    if (activeIncidentId) {
+      await enqueueDuress(activeIncidentId);
+      activateDuressSilent();
+      void flushOutbox(true);
+    }
+    setTimeout(() => navigation.reset({ index: 0, routes: [{ name: 'ModeHub' }] }), 1800);
   };
 
   const toggleStealth = () => {
@@ -228,8 +237,19 @@ export const VictimDashboardScreen: React.FC = () => {
     if (st === 'ok') return { text: 'DELIVERED', fg: t.emerald, bg: t.emeraldSoft };
     if (st === 'pending') return { text: 'SYNCING', fg: t.amber, bg: t.amberSoft };
     if (st === 'failed') return { text: 'FAILED', fg: t.crimson, bg: t.crimsonSoft };
+    if (st === 'unavailable') return { text: 'UNAVAILABLE', fg: t.textMuted, bg: t.cardInner };
     return { text: 'STANDBY', fg: t.textMuted, bg: t.cardInner };
   };
+
+  if (showCancelled) {
+    return (
+      <SafeAreaView style={[styles.safe, styles.cancelledWrap, { backgroundColor: t.bg }]}>
+        <MaterialCommunityIcons name="shield-check" size={64} color={t.emerald} />
+        <Text style={[styles.alertTitle, { color: t.textPrimary }]}>SOS Cancelled</Text>
+        <Text style={[styles.modalSub, { color: t.textSecondary }]}>You are marked safe.</Text>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
@@ -358,8 +378,8 @@ export const VictimDashboardScreen: React.FC = () => {
             {
               label:
                 Platform.OS === 'android'
-                  ? 'BLE Mesh (Android Experimental)'
-                  : 'BLE Mesh (Android Only)',
+                  ? 'BLE Mesh Broadcast (listen-only on this build)'
+                  : 'BLE Mesh Broadcast (Android only)',
               st: receiptBadge(delivery.ble),
             },
           ].map((r) => (
@@ -502,11 +522,11 @@ export const VictimDashboardScreen: React.FC = () => {
 
       {/* Optional Duress PIN Cancel Dialog */}
       <Modal visible={duressModalOpen} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
+        <KeyboardSafe style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
             <Text style={[styles.modalTitle, { color: t.textPrimary }]}>Confirm Cancellation</Text>
             <Text style={[styles.modalSub, { color: t.textSecondary }]}>
-              Leave blank and tap Confirm for normal safe cancel, or enter your 4-digit PIN.
+              Enter your 4-digit Safe PIN to cancel.
             </Text>
             <TextInput
               value={pinEntry}
@@ -514,7 +534,7 @@ export const VictimDashboardScreen: React.FC = () => {
               keyboardType="number-pad"
               secureTextEntry
               maxLength={4}
-              placeholder="Optional PIN"
+              placeholder="PIN"
               placeholderTextColor={t.textMuted}
               style={[styles.pinBox, tabular, { backgroundColor: t.cardInner, color: t.textPrimary }]}
             />
@@ -533,7 +553,7 @@ export const VictimDashboardScreen: React.FC = () => {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardSafe>
       </Modal>
     </SafeAreaView>
   );
@@ -542,6 +562,7 @@ export const VictimDashboardScreen: React.FC = () => {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safe: { flex: 1 },
+  cancelledWrap: { alignItems: 'center', justifyContent: 'center', gap: 10 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

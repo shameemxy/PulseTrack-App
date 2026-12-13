@@ -8,6 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '../components/common/KeyboardSafe';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { SurvivalGuideService, type RagAnswer } from '../services/survivalGuideService';
@@ -58,6 +59,7 @@ export const SurvivalGuideScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+      <KeyboardSafe>
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
@@ -198,6 +200,7 @@ export const SurvivalGuideScreen: React.FC = () => {
           );
         })}
       </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 };

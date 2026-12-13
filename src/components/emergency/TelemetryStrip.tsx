@@ -10,6 +10,8 @@ import {
 import { useTelemetryStore } from '../../stores/useTelemetryStore';
 import { useAppStore } from '../../stores/useAppStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
+import { micArbiter, type MicLease } from '../../services/micArbiter';
+import { recordNoisePeak } from '../../services/peakTracker';
 import { getDesignTokens, cardShadow, tabular } from '../../theme/design';
 import { tr } from '../../i18n/translations';
 
@@ -57,8 +59,23 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
     if (!enableAudioMeter || isEmergencyActive) return;
     let active = true;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let lease: MicLease | null = null;
     const startedAt = Date.now();
     let recentSamples: number[] = [];
+
+    // Idempotent: also invoked by the arbiter when an SOS recording preempts the meter.
+    const stopMeter = async () => {
+      active = false;
+      if (timer) clearInterval(timer);
+      timer = null;
+      try {
+        await meterRecorder.stop();
+      } catch {
+        /* not recording / already stopped */
+      }
+      lease?.release();
+      lease = null;
+    };
 
     const startMeter = async () => {
       try {
@@ -67,6 +84,13 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
           perm = await AudioModule.requestRecordingPermissionsAsync();
         }
         if (!perm.granted || !active) return;
+
+        lease = await micArbiter.acquire('meter', stopMeter);
+        if (!active) {
+          lease.release();
+          lease = null;
+          return;
+        }
 
         // Required on iOS AVAudioSession before preparing/recording
         await setAudioModeAsync({
@@ -115,6 +139,7 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
               recentSamples = [];
               return;
             }
+            recordNoisePeak(spl);
 
             const thresh = useTelemetryStore.getState().noiseThresholdDb;
             const em = useEmergencyStore.getState();
@@ -144,19 +169,15 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
         }, 350);
       } catch (err) {
         console.warn('[AudioMeter] Failed to start:', err);
+        lease?.release();
+        lease = null;
       }
     };
 
     void startMeter();
 
     return () => {
-      active = false;
-      if (timer) clearInterval(timer);
-      try {
-        void meterRecorder.stop();
-      } catch {
-        /* ignore */
-      }
+      void stopMeter();
     };
   }, [enableAudioMeter, isEmergencyActive, meterRecorder, setTelemetryData]);
 

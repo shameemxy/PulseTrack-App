@@ -21,7 +21,11 @@ import {
   uploadIncidentMedia,
   type MediaCategory,
   type UploadedClip,
+  type UploadOutcome,
 } from '../../services/mediaUpload';
+import { micArbiter, type MicLease } from '../../services/micArbiter';
+import { audioSirenService } from '../../services/audioSiren';
+import { subscribeOutbox } from '../../services/outbox';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
 
 interface MediaStateMachineProps {
@@ -57,6 +61,36 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
   const recStartRef = useRef<number>(0);
   const autoTriggeredRef = useRef(false);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const micLeaseRef = useRef<MicLease | null>(null);
+
+  const releaseMic = () => {
+    micLeaseRef.current?.release();
+    micLeaseRef.current = null;
+  };
+
+  const clipStatusFor = (res: UploadOutcome): UploadedClip['status'] =>
+    res.ok ? 'uploaded' : res.queued ? 'queued' : 'failed';
+
+  // Queued uploads are delivered later by the outbox: flip their badge when that happens.
+  useEffect(
+    () =>
+      subscribeOutbox((event) => {
+        if (event.entry.type !== 'media') return;
+        const entryId = event.entry.id;
+        if (event.type === 'sent') {
+          setClips((prev) => prev.map((c) => (c.jobId === entryId ? { ...c, status: 'uploaded' } : c)));
+        } else if (event.type === 'failed') {
+          setClips((prev) =>
+            prev.map((c) =>
+              c.jobId === entryId ? { ...c, status: 'failed', errorMessage: event.message } : c
+            )
+          );
+        }
+      }),
+    []
+  );
+
+  useEffect(() => () => releaseMic(), []);
 
   const audioRecorder = useAudioRecorder({
     ...RecordingPresets.LOW_QUALITY,
@@ -97,6 +131,10 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
       setMediaStatus('uploading');
       await audioRecorder.stop();
       await restoreSpeakerAudioMode();
+      releaseMic();
+      // The 10 s auto clip is complete: the 3000 Hz siren may start now (it was held back so it can't
+      // drown out the victim's voice or cut the recording short).
+      if (cat === 'auto_sos') audioSirenService.onAutoClipFinished();
 
       const uri = audioRecorder.uri;
       const durationMs = Math.max(500, Date.now() - recStartRef.current);
@@ -122,9 +160,7 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
 
       const incidentId = useEmergencyStore.getState().activeIncidentId;
       if (!incidentId) {
-        setClips((prev) =>
-          prev.map((c) => (c.id === tempId ? { ...c, status: 'local_only' } : c))
-        );
+        setClips((prev) => prev.map((c) => (c.id === tempId ? { ...c, status: 'failed' } : c)));
         setMediaStatus('idle');
         return;
       }
@@ -143,13 +179,14 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
             ? {
                 ...c,
                 storagePath: res.storagePath,
-                status: res.ok ? 'uploaded' : 'local_only',
+                status: clipStatusFor(res),
+                jobId: res.jobId,
                 errorMessage: res.error,
               }
             : c
         )
       );
-      setMediaStatus(res.ok ? 'sent' : 'error');
+      setMediaStatus(res.ok ? 'sent' : res.queued ? 'idle' : 'error');
       if (res.ok) {
         useEmergencyStore.getState().addTimelineEvent({
           label: cat === 'auto_sos' ? 'Auto 10s SOS audio uploaded' : 'Extra voice note uploaded',
@@ -162,6 +199,8 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
       }
     } catch {
       await restoreSpeakerAudioMode();
+      releaseMic();
+      if (cat === 'auto_sos') audioSirenService.onAutoClipFinished();
       setMediaStatus('error');
       setErrorNote('Failed to stop or upload voice clip.');
     }
@@ -174,8 +213,12 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
       const perm = await AudioModule.requestRecordingPermissionsAsync();
       if (!perm.granted) {
         setErrorNote('Microphone permission denied.');
+        if (cat === 'auto_sos') audioSirenService.onAutoClipFinished();
         return;
       }
+      // Take the microphone from the passive level meter (awaits its release) before opening a recorder.
+      releaseMic();
+      micLeaseRef.current = await micArbiter.acquire('sos');
       await setAudioModeAsync({
         allowsRecording: true,
         playsInSilentMode: true,
@@ -191,6 +234,8 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
         }, autoStopAfterSec * 1000);
       }
     } catch {
+      releaseMic();
+      if (cat === 'auto_sos') audioSirenService.onAutoClipFinished();
       setMediaStatus('error');
       setErrorNote('Could not start voice recording.');
     }
@@ -267,7 +312,13 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
       setClips((prev) =>
         prev.map((c) =>
           c.id === tempId
-            ? { ...c, storagePath: res.storagePath, status: res.ok ? 'uploaded' : 'local_only', errorMessage: res.error }
+            ? {
+                ...c,
+                storagePath: res.storagePath,
+                status: clipStatusFor(res),
+                jobId: res.jobId,
+                errorMessage: res.error,
+              }
             : c
         )
       );
@@ -339,7 +390,8 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
             ? {
                 ...c,
                 storagePath: res.storagePath,
-                status: res.ok ? 'uploaded' : 'local_only',
+                status: clipStatusFor(res),
+                jobId: res.jobId,
                 errorMessage: res.error,
               }
             : c
@@ -458,7 +510,7 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
                     backgroundColor:
                       c.status === 'uploaded'
                         ? t.emeraldSoft
-                        : c.status === 'uploading'
+                        : c.status === 'uploading' || c.status === 'queued'
                         ? t.amberSoft
                         : t.crimsonSoft,
                   },
@@ -471,7 +523,7 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
                       color:
                         c.status === 'uploaded'
                           ? t.emerald
-                          : c.status === 'uploading'
+                          : c.status === 'uploading' || c.status === 'queued'
                           ? t.amber
                           : t.crimson,
                     },
@@ -481,7 +533,9 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
                     ? 'UPLOADED'
                     : c.status === 'uploading'
                     ? 'UPLOADING'
-                    : 'RETRYING'}
+                    : c.status === 'queued'
+                    ? 'QUEUED · AUTO-RETRY'
+                    : 'FAILED'}
                 </Text>
               </View>
             </View>

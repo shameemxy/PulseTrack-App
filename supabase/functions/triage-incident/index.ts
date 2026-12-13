@@ -1,4 +1,10 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  clampFinalScore,
+  computeBaseScore,
+  labelForScore,
+  routeDeviationM,
+} from './scoring.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -7,6 +13,9 @@ const corsHeaders = {
 
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const DURESS_MARKER = '[DURESS ALERT';
+const DURESS_NOTE =
+  ' [DURESS ALERT: Victim entered a wrong or coerced PIN while cancelling. Silent response required.]';
 
 type GeminiResult =
   | { ok: true; data: Record<string, unknown> }
@@ -55,54 +64,42 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-interface LatLng {
-  latitude: number;
-  longitude: number;
-}
-
-function haversineM(a: LatLng, b: LatLng): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.latitude - a.latitude);
-  const dLon = toRad(b.longitude - a.longitude);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(a.latitude)) * Math.cos(toRad(b.latitude)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-function isPoint(p: unknown): p is LatLng {
-  const o = p as LatLng | null;
-  return !!o && typeof o.latitude === 'number' && typeof o.longitude === 'number';
-}
-
-/** Max distance (m) from any deviated point to the nearest planned-route point. 0 if unknown. */
-function routeDeviationM(planned: unknown, deviated: unknown): number {
-  if (!Array.isArray(planned) || !Array.isArray(deviated)) return 0;
-  const plan = planned.filter(isPoint);
-  const dev = deviated.filter(isPoint);
-  if (plan.length === 0 || dev.length === 0) return 0;
-  let worst = 0;
-  for (const d of dev) {
-    let nearest = Infinity;
-    for (const p of plan) nearest = Math.min(nearest, haversineM(d, p));
-    worst = Math.max(worst, nearest);
-  }
-  return worst;
-}
-
-function labelForScore(score: number): 'critical' | 'high' | 'medium' | 'low' {
-  if (score >= 9) return 'critical';
-  if (score >= 7) return 'high';
-  if (score >= 4) return 'medium';
-  return 'low';
-}
-
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
+}
+
+type AuthResult =
+  | { ok: true; uid: string; isResponder: boolean }
+  | { ok: false; status: number; error: string };
+
+/**
+ * verify_jwt is off at the gateway (publishable-key clients), so every call is authenticated here:
+ * the Bearer token must be a real user session, and that user must be a responder or the incident owner.
+ */
+async function authorize(
+  req: Request,
+  admin: SupabaseClient,
+  incidentOwnerId: string | null
+): Promise<AuthResult> {
+  const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { ok: false, status: 401, error: 'Missing bearer token' };
+
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) return { ok: false, status: 401, error: 'Invalid or expired session' };
+  const uid = data.user.id;
+
+  const { data: responder } = await admin
+    .from('responders')
+    .select('user_id')
+    .eq('user_id', uid)
+    .maybeSingle();
+  if (responder) return { ok: true, uid, isResponder: true };
+
+  if (incidentOwnerId && incidentOwnerId === uid) return { ok: true, uid, isResponder: false };
+  return { ok: false, status: 403, error: 'Not allowed to triage this incident' };
 }
 
 Deno.serve(async (req) => {
@@ -125,6 +122,16 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
     const supabase = createClient(supabaseUrl, serviceKey);
+
+    const { data: owner } = await supabase
+      .from('incidents_public')
+      .select('user_id')
+      .eq('id', incident_id)
+      .maybeSingle();
+    const auth = await authorize(req, supabase, (owner?.user_id as string | undefined) ?? null);
+    if (!auth.ok) return json({ error: auth.error }, auth.status);
+    if (!owner) return json({ error: 'Incident not found' }, 404);
+
     const runStartedAt = new Date().toISOString();
 
     await supabase.from('incidents_private').update({ ai_status: 'processing' }).eq('incident_id', incident_id);
@@ -138,8 +145,25 @@ Deno.serve(async (req) => {
 
     const aiErrors: string[] = [];
 
-    // Step 1: analyse the specific clip that triggered this run, natively (audio/image bytes -> Gemini)
-    if (media_id && storage_path && (kind === 'audio' || kind === 'photo')) {
+    // Step 1: analyse the specific clip that triggered this run, natively (audio/image bytes -> Gemini).
+    // The clip must belong to this incident: the service role can read any bucket path, so never trust the caller's path.
+    let clipAllowed = false;
+    if (media_id && storage_path) {
+      const expectedPrefix = `${pub.user_id}/${incident_id}/`;
+      if (storage_path.startsWith(expectedPrefix) && !storage_path.includes('..')) {
+        const { data: mediaRow } = await supabase
+          .from('incident_media')
+          .select('id')
+          .eq('id', media_id)
+          .eq('incident_id', incident_id)
+          .eq('storage_path', storage_path)
+          .maybeSingle();
+        clipAllowed = Boolean(mediaRow);
+      }
+      if (!clipAllowed) aiErrors.push('Media reference rejected: not part of this incident');
+    }
+
+    if (clipAllowed && media_id && storage_path && (kind === 'audio' || kind === 'photo')) {
       if (!geminiKey) {
         aiErrors.push('GEMINI_API_KEY is not configured');
       } else {
@@ -245,34 +269,19 @@ Deno.serve(async (req) => {
       )
       .join(' | ');
 
-    // ---- Deterministic base score ----
-    const impactMs2 = Math.abs((Number(pub.impact_g ?? 1) || 1) - 1) * 9.81;
-    const audioDb = Number(pub.audio_db ?? 0) || 0;
-    const battery = pub.battery_pct as number | null;
+    // ---- Deterministic base score (peak telemetry captured at trigger time, not the later dispatch reading) ----
     const deviationM = routeDeviationM(pub.route_planned, pub.route_deviated);
-    const factors: string[] = [];
-    let baseScore = 3;
-    if (impactMs2 > 15) {
-      baseScore += 2;
-      factors.push(`impact ${impactMs2.toFixed(1)} m/s²`);
-    }
-    if (audioDb >= 85) {
-      baseScore += 2;
-      factors.push(`audio ${Math.round(audioDb)} dB`);
-    }
-    if (battery !== null && battery !== undefined && battery < 20) {
-      baseScore += 1;
-      factors.push(`battery ${battery}%`);
-    }
-    if (deviationM > 300) {
-      baseScore += 2;
-      factors.push(`route deviation ${Math.round(deviationM)} m`);
-    }
-    if (pub.duress_flag) {
-      baseScore = 10;
-      factors.push('duress');
-    }
-    baseScore = Math.min(10, baseScore);
+    const base = computeBaseScore({
+      peakMs2: pub.trigger_peak_ms2 as number | null,
+      impactG: pub.impact_g as number | null,
+      peakDb: pub.trigger_peak_db as number | null,
+      audioDb: pub.audio_db as number | null,
+      battery: pub.battery_pct as number | null,
+      deviationM,
+      duress: Boolean(pub.duress_flag),
+    });
+    const baseScore = base.score;
+    const factors = base.factors;
 
     let adjustment = 0;
     let aiSummary: string | null = null;
@@ -291,7 +300,7 @@ LIVE INCIDENT CONTEXT:
 - Status: ${pub.status} | Duress Flag: ${pub.duress_flag ? 'YES — COERCED CANCEL' : 'No'}
 - Mode: ${pub.mode} | Trigger: ${pub.trigger_reason ?? 'Manual'}
 - Route Deviation: ${pub.route_start ? `${pub.route_start} -> ${pub.route_destination} (${Math.round(deviationM)} m off route)` : 'None'}
-- Telemetry: Impact=${impactMs2.toFixed(1)} m/s², Audio=${audioDb}dB, Battery=${pub.battery_pct ?? '?'}%, Network=${pub.network_state ?? 'unknown'}
+- Telemetry (peak around trigger): Impact=${base.impactMs2.toFixed(1)} m/s², Audio=${Math.round(base.audioDb)}dB, Battery=${pub.battery_pct ?? '?'}%, Network=${pub.network_state ?? 'unknown'}
 - Deterministic base score: ${baseScore}/10 (${factors.join(', ') || 'no elevated telemetry'})
 - Medical: Blood=${priv.blood_group ?? 'Unknown'}, Native=${priv.native_place ?? 'Unknown'}, Notes=${priv.medical_notes ?? 'None'}
 - Evidence Clips (ignore dark/obstructed photo frames): ${mediaSummary || 'None uploaded yet'}`;
@@ -320,13 +329,17 @@ LIVE INCIDENT CONTEXT:
       }
     }
 
-    const finalScore = pub.duress_flag ? 10 : Math.max(1, Math.min(10, baseScore + adjustment));
+    const finalScore = clampFinalScore(baseScore, adjustment, Boolean(pub.duress_flag));
     const priority = labelForScore(finalScore);
 
     const basis = `Base ${baseScore}${adjustment ? ` ${adjustment > 0 ? '+' : ''}${adjustment} AI` : ''}`;
-    const summary = aiOk && aiSummary
-      ? `${aiSummary}${priorityReason ? ` Priority: ${priorityReason}` : ''} [${basis}${factors.length ? `; ${factors.join(', ')}` : ''}]`
-      : `AI triage unavailable — deterministic score only (${basis}${factors.length ? `; ${factors.join(', ')}` : ''}). ${String(pub.mode).toUpperCase()} SOS (${pub.trigger_reason ?? 'Manual'}).`;
+    let summary =
+      aiOk && aiSummary
+        ? `${aiSummary}${priorityReason ? ` Priority: ${priorityReason}` : ''} [${basis}${factors.length ? `; ${factors.join(', ')}` : ''}]`
+        : `AI triage unavailable — deterministic score only (${basis}${factors.length ? `; ${factors.join(', ')}` : ''}). ${String(pub.mode).toUpperCase()} SOS (${pub.trigger_reason ?? 'Manual'}).`;
+
+    // A re-triage must never erase the silent duress explanation.
+    if (pub.duress_flag && !summary.includes(DURESS_MARKER)) summary += DURESS_NOTE;
 
     // Skip the write if media changed while we were thinking: a newer run (triggered by that media) owns the result.
     const { data: freshMedia } = await supabase

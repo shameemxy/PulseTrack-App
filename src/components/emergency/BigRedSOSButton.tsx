@@ -64,7 +64,7 @@ export const BigRedSOSButton: React.FC<BigRedSOSButtonProps> = ({ onTriggered })
 
       // Sound 3000Hz siren if not stealth
       if (!isStealthMode) {
-        audioSirenService.startSiren();
+        audioSirenService.scheduleSirenAfterAutoClip();
       }
 
       if (onTriggered) onTriggered();

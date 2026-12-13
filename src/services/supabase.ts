@@ -119,6 +119,8 @@ export type IncidentPublicInsert = Pick<
   | 'route_destination'
   | 'route_planned'
   | 'route_deviated'
+  | 'trigger_peak_ms2'
+  | 'trigger_peak_db'
 >;
 
 export type IncidentPrivateInsert = Pick<
@@ -229,22 +231,75 @@ export async function resolveIncidentRemote(incidentId: string): Promise<WriteRe
   }
 }
 
-export async function flagDuressRemote(incidentId: string): Promise<boolean> {
+interface RpcResult {
+  success?: boolean;
+  code?: string;
+}
+
+/**
+ * Silently escalates an incident to duress. Idempotent. NOT_FOUND (the incident row has not been written yet)
+ * is a retry, never a success, so the flag can't be lost when the phone is offline.
+ */
+export async function flagDuressRemote(incidentId: string): Promise<WriteResult> {
   try {
     await ensureSession();
-    const { error } = await supabase.rpc('flag_duress_incident', {
+    const { data, error, status } = await supabase.rpc('flag_duress_incident', {
       p_incident_id: incidentId,
     });
-    return !error;
-  } catch {
-    return false;
+    if (error) return classifyError(error, status);
+    const result = data as RpcResult | null;
+    if (result?.success) return { kind: 'ok' };
+    if (result?.code === 'NOT_FOUND') return { kind: 'retry', message: 'Incident not synced yet' };
+    if (result?.code === 'NOT_OPEN') return { kind: 'ok' }; // already resolved/rescued: nothing left to escalate
+    return { kind: 'permanent', message: result?.code ?? 'flag_duress_incident failed' };
+  } catch (err) {
+    return classifyError(err as ErrorLike);
   }
 }
 
-export async function fetchNearbyPinsRemote(): Promise<NearbyPin[]> {
+export interface LocationHeartbeat {
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+  altitude: number | null;
+  battery: number | null;
+}
+
+export type LocationWriteResult = WriteResult | { kind: 'closed' };
+
+/** Live location + battery heartbeat while an SOS (or silent duress) is active. */
+export async function updateIncidentLocationRemote(
+  incidentId: string,
+  hb: LocationHeartbeat
+): Promise<LocationWriteResult> {
+  try {
+    await ensureSession();
+    const { data, error, status } = await supabase.rpc('update_my_incident_location', {
+      p_incident_id: incidentId,
+      p_latitude: hb.latitude,
+      p_longitude: hb.longitude,
+      p_accuracy: hb.accuracy,
+      p_altitude: hb.altitude,
+      p_battery: hb.battery,
+    });
+    if (error) return classifyError(error, status);
+    const result = data as RpcResult | null;
+    if (result?.success) return { kind: 'ok' };
+    if (result?.code === 'NOT_OPEN' || result?.code === 'NOT_FOUND') return { kind: 'closed' };
+    return { kind: 'permanent', message: result?.code ?? 'update_my_incident_location failed' };
+  } catch (err) {
+    return classifyError(err as ErrorLike);
+  }
+}
+
+export async function fetchNearbyPinsRemote(latitude: number, longitude: number): Promise<NearbyPin[]> {
   if (!isBackendConfigured) return [];
   try {
-    const { data, error } = await supabase.rpc('get_nearby_pulsetrack_pins');
+    const { data, error } = await supabase.rpc('get_nearby_pulsetrack_pins', {
+      p_latitude: latitude,
+      p_longitude: longitude,
+      p_radius_km: 5,
+    });
     if (error || !data) return [];
     return data as NearbyPin[];
   } catch {

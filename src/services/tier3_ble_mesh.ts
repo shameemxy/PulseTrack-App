@@ -137,8 +137,10 @@ class BleMeshService {
       return false;
     }
     emergencyStore.setActiveTier('tier3_ble');
+    // react-native-ble-plx is central/scan-only: this phone can LISTEN for nearby PulseTrack beacons but cannot
+    // broadcast its own SOS until the native advertiser ships. Never report that as a delivery.
     const scanning = await this.startScanning(false);
-    emergencyStore.setDelivery({ ble: scanning ? 'ok' : 'unavailable' });
+    emergencyStore.setDelivery({ ble: 'unavailable' });
     return scanning;
   }
 

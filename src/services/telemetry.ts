@@ -5,6 +5,14 @@ import { useTelemetryStore } from '../stores/useTelemetryStore';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { useAppStore } from '../stores/useAppStore';
 import { fetchNearbyPinsRemote } from './supabase';
+import { ImpactDetector } from './impactDetector';
+import { recordMotionPeak } from './peakTracker';
+import { routeWatchdog } from './routeWatchdog';
+
+/** 25 Hz: real impact spikes last 30-100 ms, the old 200 ms interval usually missed them. */
+const ACCEL_INTERVAL_MS = 40;
+/** Throttle for pushing samples into the UI store / sparkline. */
+const UI_PUSH_MS = 200;
 
 export interface RoutePoint {
   latitude: number;
@@ -19,7 +27,10 @@ class TelemetryService {
   private locationSubscription: { remove: () => void } | null = null;
   private isRunning = false;
   private startedAt = 0;
-  private highImpactCount = 0;
+  private readonly impactDetector = new ImpactDetector();
+  private uiMaxMotion = 0;
+  private uiMaxG = 1;
+  private lastUiPush = 0;
   private routeBreadcrumbs: RoutePoint[] = [];
   private breadcrumbListeners = new Set<(points: RoutePoint[]) => void>();
 
@@ -52,34 +63,49 @@ class TelemetryService {
     if (this.isRunning) return;
     this.isRunning = true;
     this.startedAt = Date.now();
-    this.highImpactCount = 0;
+    this.impactDetector.reset();
+    this.uiMaxMotion = 0;
+    this.uiMaxG = 1;
+    this.lastUiPush = 0;
 
-    // 1. Accelerometer (real 3-axis delta m/s² + G)
-    Accelerometer.setUpdateInterval(200);
+    // 1. Accelerometer: expo-sensors reports g on both platforms, so |a| - 1 g (x 9.81) is the gravity-free
+    //    motion in m/s². (The old ">5.5 means it is m/s²" guard divided real 5 g+ impacts down to ~0.6 g and
+    //    silently discarded the strongest events.)
+    Accelerometer.setUpdateInterval(ACCEL_INTERVAL_MS);
     this.accelSubscription = Accelerometer.addListener((data) => {
-      const rawMag = Math.sqrt(data.x * data.x + data.y * data.y + data.z * data.z);
-      // Guard against rare Android HALs returning raw m/s² (~9.8) instead of G (~1.0)
-      const magnitudeG = rawMag > 5.5 ? rawMag / 9.81 : rawMag;
-      const motionMs2 = Math.max(0, Math.abs(magnitudeG - 1.0) * 9.81);
-      useTelemetryStore.getState().setTelemetryData({ impactG: magnitudeG, motionMs2 });
+      const now = Date.now();
+      const magnitudeG = Math.sqrt(data.x * data.x + data.y * data.y + data.z * data.z);
+      const motionMs2 = Math.abs(magnitudeG - 1.0) * 9.81;
 
-      if (Date.now() - this.startedAt < 2500) return;
+      recordMotionPeak(motionMs2, now);
+
+      // The UI shows the peak seen since the last push so a 40 ms spike is still visible at 5 Hz.
+      if (motionMs2 > this.uiMaxMotion) {
+        this.uiMaxMotion = motionMs2;
+        this.uiMaxG = magnitudeG;
+      }
+      if (now - this.lastUiPush >= UI_PUSH_MS) {
+        this.lastUiPush = now;
+        useTelemetryStore.getState().setTelemetryData({ impactG: this.uiMaxG, motionMs2: this.uiMaxMotion });
+        this.uiMaxMotion = 0;
+        this.uiMaxG = magnitudeG;
+      }
+
+      if (now - this.startedAt < 2500) return;
+
+      const em = useEmergencyStore.getState();
+      if (em.isEmergencyActive || em.abortCountdownSec !== null) {
+        this.impactDetector.reset();
+        return;
+      }
 
       const activeMode = useAppStore.getState().activeProfile;
       const { impactThresholdMs2 } = useTelemetryStore.getState();
       const multiplier = activeMode === 'disaster' ? 0.85 : 1.0;
 
-      if (motionMs2 >= impactThresholdMs2 * multiplier) {
-        this.highImpactCount += 1;
-        if (this.highImpactCount >= 2) {
-          const em = useEmergencyStore.getState();
-          if (!em.isEmergencyActive && em.abortCountdownSec === null) {
-            this.highImpactCount = 0;
-            em.startAbortCountdown(`IMPACT_${motionMs2.toFixed(1)}MS2`, 10);
-          }
-        }
-      } else {
-        this.highImpactCount = 0;
+      const res = this.impactDetector.push(motionMs2, now, impactThresholdMs2 * multiplier);
+      if (res.triggered) {
+        em.startAbortCountdown(`IMPACT_${(res.peak ?? motionMs2).toFixed(1)}MS2`, 10);
       }
     });
 
@@ -101,7 +127,10 @@ class TelemetryService {
 
     // 3. Nearby PulseTrack Pins
     const refreshPins = async () => {
-      const pins = await fetchNearbyPinsRemote();
+      // The pins RPC is radius-bound to the caller's position, so it needs a fix first.
+      const { coordinates, hasLocationFix } = useEmergencyStore.getState();
+      if (!hasLocationFix) return;
+      const pins = await fetchNearbyPinsRemote(coordinates.latitude, coordinates.longitude);
       useEmergencyStore.getState().setNearbyPins(pins);
     };
     void refreshPins();
@@ -148,6 +177,17 @@ class TelemetryService {
       ];
       this.emitBreadcrumbs();
     }
+
+    // Live GPS drives the route watchdog even when the Travel screen is not mounted.
+    routeWatchdog.onFix(
+      {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracy: coords.accuracy ?? null,
+        timestamp: Date.now(),
+      },
+      this.routeBreadcrumbs.map((b) => ({ latitude: b.latitude, longitude: b.longitude }))
+    );
   }
 
   public stop(): void {

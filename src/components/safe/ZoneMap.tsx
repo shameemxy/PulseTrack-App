@@ -1,7 +1,9 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, Pressable, Platform, StyleSheet } from 'react-native';
 import MapView, { Marker, Polyline, Circle, PROVIDER_DEFAULT } from 'react-native-maps';
+import Constants from 'expo-constants';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { OsmLeafletMap, type OsmMapData } from './OsmLeafletMap';
 import { useMeshStore } from '../../stores/useMeshStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
@@ -12,17 +14,25 @@ interface ZoneMapProps {
   height?: number;
   plannedRoute?: LatLngPoint[];
   deviatedRoute?: LatLngPoint[];
+  /** Point injected by the "Simulate Off-Route Drift" demo; drawn distinctly from real GPS. */
+  simulatedPoint?: LatLngPoint | null;
   rallyPoint?: (LatLngPoint & { label: string }) | null;
   showNearbyPins?: boolean;
 }
+
+/** Android has no keyless native provider: without a Google Maps key the OSM/Leaflet WebView renders instead. */
+const USE_OSM_FALLBACK =
+  Platform.OS === 'android' && (Constants.expoConfig?.extra as { hasGoogleMapsKey?: boolean } | undefined)?.hasGoogleMapsKey !== true;
 
 export const ZoneMap: React.FC<ZoneMapProps> = ({
   height = 200,
   plannedRoute = [],
   deviatedRoute = [],
+  simulatedPoint = null,
   rallyPoint = null,
   showNearbyPins = true,
 }) => {
+  const [recenterKey, setRecenterKey] = useState(0);
   const mapRef = useRef<MapView>(null);
   const theme = useAppStore((s) => s.theme);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
@@ -47,7 +57,54 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
     }
   }, [hasLocationFix, myCoords.latitude, myCoords.longitude]);
 
+  const osmData = useMemo<OsmMapData>(
+    () => ({
+      center: { latitude: myCoords.latitude, longitude: myCoords.longitude },
+      accuracyM: myCoords.accuracy && myCoords.accuracy > 0 ? myCoords.accuracy : null,
+      plannedRoute,
+      deviatedRoute,
+      simulatedPoint,
+      rally: rallyPoint,
+      pins: [
+        ...(showNearbyPins
+          ? nearbyPins.map((pin) => ({
+              id: pin.id,
+              latitude: pin.latitude,
+              longitude: pin.longitude,
+              label: `PulseTrack (${pin.status.toUpperCase()}) · ${pin.mode}`,
+              color: pin.status === 'active' ? '#DC2626' : '#D97706',
+            }))
+          : []),
+        ...Object.values(discoveredTrappedNodes).map((node) => ({
+          id: node.nodeId,
+          latitude: node.latitude,
+          longitude: node.longitude,
+          label: `${node.victimName} · BLE Mesh · ${node.batteryPct}%`,
+          color: '#DC2626',
+        })),
+      ],
+      dark: t.isDark,
+    }),
+    [
+      myCoords.latitude,
+      myCoords.longitude,
+      myCoords.accuracy,
+      plannedRoute,
+      deviatedRoute,
+      simulatedPoint,
+      rallyPoint,
+      showNearbyPins,
+      nearbyPins,
+      discoveredTrappedNodes,
+      t.isDark,
+    ]
+  );
+
   const handleRecenter = () => {
+    if (USE_OSM_FALLBACK) {
+      setRecenterKey((k) => k + 1);
+      return;
+    }
     if (!hasLocationFix || !mapRef.current) return;
     mapRef.current.animateToRegion(
       {
@@ -81,6 +138,9 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
 
   return (
     <View style={[styles.container, { height, backgroundColor: t.card }, cardShadow(t.isDark)]}>
+      {USE_OSM_FALLBACK ? (
+        <OsmLeafletMap data={osmData} recenterKey={recenterKey} />
+      ) : (
       <MapView
         ref={mapRef}
         provider={PROVIDER_DEFAULT}
@@ -112,7 +172,20 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
 
         {/* Actual / Deviated Path (Crimson) */}
         {deviatedRoute.length > 1 ? (
-          <Polyline coordinates={deviatedRoute} strokeColor={t.crimson} strokeWidth={3} />
+          <Polyline
+            coordinates={deviatedRoute}
+            strokeColor={t.crimson}
+            strokeWidth={3}
+            lineDashPattern={simulatedPoint ? [8, 8] : undefined}
+          />
+        ) : null}
+
+        {simulatedPoint ? (
+          <Marker
+            coordinate={simulatedPoint}
+            title="Simulated drift point"
+            pinColor="#D97706"
+          />
         ) : null}
 
         {/* Group Rally Point */}
@@ -147,6 +220,7 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
           />
         ))}
       </MapView>
+      )}
 
       <Pressable
         onPress={handleRecenter}

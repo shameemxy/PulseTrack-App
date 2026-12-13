@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   type KeyboardTypeOptions,
   type TextInputProps,
 } from 'react-native';
@@ -44,7 +43,7 @@ export const OnboardingShell: React.FC<ShellProps> = ({
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <View style={styles.header}>
           <View style={styles.headerRow}>

@@ -4,7 +4,7 @@ import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
 import { useTelemetryStore } from '../stores/useTelemetryStore';
 import { useAppStore } from '../stores/useAppStore';
 import { createFamilyAccess } from './familyToken';
-import { enqueueIncident, flushOutbox } from './outbox';
+import { enqueueIncident, flushOutbox, wasIncidentDelivered, type FlushResult } from './outbox';
 import { triggerTier2SmsFallback } from './tier2_sms';
 import { showAndroidLockScreenCard } from './lockScreenCard';
 import type { IncidentWriteJob } from './supabase';
@@ -31,7 +31,10 @@ export async function executeTier1Alert(reason = 'MANUAL_SOS'): Promise<boolean>
     status: emergencyStore.hasLocationFix ? 'ok' : 'warn',
   });
 
-  void showAndroidLockScreenCard(alertShortId);
+  // A lit lock-screen "SOS ACTIVE" card would reveal the alert to an onlooker, so Stealth Mode suppresses it.
+  if (!useEmergencyStore.getState().isStealthMode) void showAndroidLockScreenCard(alertShortId);
+
+  const peaks = useEmergencyStore.getState().triggerPeaks;
 
   const contactIds = profile.contacts.length > 0 ? profile.contacts.map((c) => c.id) : ['primary'];
   const familyAccess = await createFamilyAccess(incidentId, contactIds);
@@ -61,6 +64,8 @@ export async function executeTier1Alert(reason = 'MANUAL_SOS'): Promise<boolean>
       route_destination: route?.destinationLabel ?? null,
       route_planned: route?.plannedRoute ?? null,
       route_deviated: route?.deviatedRoute ?? null,
+      trigger_peak_ms2: peaks?.peakMs2 ?? null,
+      trigger_peak_db: peaks?.peakDb ?? null,
     },
     privateRow: {
       victim_name: profile.fullName.trim() || NAME_NOT_PROVIDED,
@@ -91,12 +96,23 @@ export async function executeTier1Alert(reason = 'MANUAL_SOS'): Promise<boolean>
   }
 
   const flushPromise = flushOutbox(true);
-  const timeoutPromise = new Promise<{ sent: number; remaining: number; lastError: string | null }>((resolve) =>
-    setTimeout(() => resolve({ sent: 0, remaining: 1, lastError: 'Network timeout — retrying in background' }), TIER_1_TIMEOUT_MS)
+  const timeoutPromise = new Promise<FlushResult>((resolve) =>
+    setTimeout(
+      () =>
+        resolve({
+          sent: 0,
+          remaining: 1,
+          lastError: 'Network timeout — retrying in background',
+          deliveredIncidentIds: [],
+        }),
+      TIER_1_TIMEOUT_MS
+    )
   );
 
+  // Judge delivery of THIS incident (a concurrent background flush may have written it already),
+  // never "was anything sent", so a joined flush can't trigger a spurious SMS fallback.
   const res = await Promise.race([flushPromise, timeoutPromise]);
-  if (res.sent > 0) {
+  if (res.deliveredIncidentIds.includes(incidentId) || wasIncidentDelivered(incidentId)) {
     emergencyStore.setDelivery({ cloud: 'ok' });
     emergencyStore.setCloudError(null);
     return true;

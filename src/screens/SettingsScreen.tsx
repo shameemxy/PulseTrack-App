@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, ScrollView, Alert, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '../components/common/KeyboardSafe';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useProfileStore, MAX_CONTACTS, normalizePhone } from '../stores/useProfileStore';
@@ -68,6 +69,7 @@ export const SettingsScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+      <KeyboardSafe>
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
@@ -209,6 +211,7 @@ export const SettingsScreen: React.FC = () => {
           </Pressable>
         ) : null}
       </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 };

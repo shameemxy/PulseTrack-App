@@ -1,4 +1,5 @@
 import type { LatLngPoint } from '../types';
+import { distanceToPolyline } from './routeGeometry';
 
 export interface GeocodedPlace {
   label: string;
@@ -62,26 +63,9 @@ export async function fetchRoadRoute(
   return pts;
 }
 
-export function haversineMeters(a: LatLngPoint, b: LatLngPoint): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.latitude - a.latitude);
-  const dLng = toRad(b.longitude - a.longitude);
-  const lat1 = toRad(a.latitude);
-  const lat2 = toRad(b.latitude);
-  const x =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
-}
+export { haversineMeters } from './routeGeometry';
 
-/** Minimum distance in meters from `point` to any vertex along the planned route. */
+/** Minimum distance in meters from `point` to the planned route polyline (segment-based, not vertex-based). */
 export function distanceToRouteMeters(point: LatLngPoint, route: LatLngPoint[]): number {
-  if (route.length === 0) return 0;
-  let min = Infinity;
-  for (const r of route) {
-    const d = haversineMeters(point, r);
-    if (d < min) min = d;
-  }
-  return min;
+  return distanceToPolyline(point, route).meters;
 }

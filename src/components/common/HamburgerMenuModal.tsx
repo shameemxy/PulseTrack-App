@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { useProfileStore } from '../../stores/useProfileStore';
 import { useTelemetryStore } from '../../stores/useTelemetryStore';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
 import { LANGUAGES, tr } from '../../i18n/translations';
+import { hasSafePin, setSafePin } from '../../services/safePin';
 
 const HOTLINES = [
   { label: 'National Emergency', num: '112' },
@@ -47,8 +48,7 @@ export const HamburgerMenuModal: React.FC<HamburgerMenuModalProps> = ({
   const setLanguage = useAppStore((s) => s.setLanguage);
   const networkQuality = useAppStore((s) => s.networkQuality);
   const duressEnabled = useAppStore((s) => s.duressEnabled);
-  const duressPin = useAppStore((s) => s.duressPin);
-  const setDuressConfig = useAppStore((s) => s.setDuressConfig);
+  const setDuressEnabled = useAppStore((s) => s.setDuressEnabled);
 
   const fullName = useProfileStore((s) => s.fullName);
   const phoneNumber = useProfileStore((s) => s.phoneNumber);
@@ -57,8 +57,38 @@ export const HamburgerMenuModal: React.FC<HamburgerMenuModalProps> = ({
   const resetSession = useProfileStore((s) => s.resetSession);
   const batteryLevel = useTelemetryStore((s) => s.batteryLevel);
 
-  const [pinDraft, setPinDraft] = useState(duressPin);
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinSaved, setPinSaved] = useState(false);
   const t = getDesignTokens(theme);
+
+  useEffect(() => {
+    if (visible) void hasSafePin().then(setPinSaved);
+  }, [visible]);
+
+  const handleDuressToggle = (enabled: boolean) => {
+    if (!enabled) {
+      setDuressEnabled(false);
+      return;
+    }
+    if (!pinSaved) {
+      Alert.alert('Set your Safe PIN first', 'Enter a 4-digit Safe PIN below, then turn this on.');
+      return;
+    }
+    setDuressEnabled(true);
+  };
+
+  const handlePinChange = (txt: string) => {
+    const clean = txt.replace(/[^0-9]/g, '').slice(0, 4);
+    setPinDraft(clean);
+    if (clean.length === 4) {
+      void setSafePin(clean).then((ok) => {
+        if (!ok) return;
+        setPinSaved(true);
+        setPinDraft('');
+        Alert.alert('Safe PIN saved', 'Only this PIN will genuinely cancel an active SOS.');
+      });
+    }
+  };
 
   const handleSignOut = () => {
     Alert.alert('Switch Phone Number?', 'You will return to the Phone Login & Profile setup screen.', [
@@ -179,39 +209,36 @@ export const HamburgerMenuModal: React.FC<HamburgerMenuModalProps> = ({
             <View style={styles.row}>
               <MaterialCommunityIcons name="shield-key-outline" size={20} color={t.crimson} />
               <View style={styles.flex}>
-                <Text style={[styles.itemTitle, { color: t.textPrimary }]}>Enable Silent Duress PIN</Text>
+                <Text style={[styles.itemTitle, { color: t.textPrimary }]}>Duress Protection</Text>
                 <Text style={[styles.itemSub, { color: t.textSecondary }]}>
-                  Entering this PIN while cancelling shows Safe on screen while secretly escalating SOS.
+                  Only your Safe PIN genuinely cancels an SOS. Any other entry looks cancelled but silently keeps the alert going.
                 </Text>
               </View>
               <Switch
                 value={duressEnabled}
-                onValueChange={(v) => setDuressConfig(v, pinDraft)}
+                onValueChange={handleDuressToggle}
                 trackColor={{ false: t.switchOff, true: t.switchOn }}
                 thumbColor="#FFFFFF"
               />
             </View>
 
-            {duressEnabled ? (
-              <View style={styles.pinRow}>
-                <TextInput
-                  value={pinDraft}
-                  onChangeText={(txt) => {
-                    const clean = txt.replace(/[^0-9]/g, '').slice(0, 4);
-                    setPinDraft(clean);
-                    if (clean.length === 4) setDuressConfig(true, clean);
-                  }}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  placeholder="4-digit PIN"
-                  placeholderTextColor={t.textMuted}
-                  style={[styles.pinInput, tabular, { backgroundColor: t.cardInner, color: t.textPrimary }]}
-                />
-                <Text style={[styles.itemSub, { color: t.textMuted, flex: 1 }]}>
-                  Saved automatically when 4 digits are entered.
-                </Text>
-              </View>
-            ) : null}
+            <View style={styles.pinRow}>
+              <TextInput
+                value={pinDraft}
+                onChangeText={handlePinChange}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                placeholder={pinSaved ? '••••' : '4-digit Safe PIN'}
+                placeholderTextColor={t.textMuted}
+                style={[styles.pinInput, tabular, { backgroundColor: t.cardInner, color: t.textPrimary }]}
+              />
+              <Text style={[styles.itemSub, { color: t.textMuted, flex: 1 }]}>
+                {pinSaved
+                  ? 'Safe PIN is set (stored hashed on this phone). Enter 4 digits to change it.'
+                  : 'Enter 4 digits to set the Safe PIN that cancels for real.'}
+              </Text>
+            </View>
           </View>
 
           {/* Survival Assistant RAG Shortcut */}

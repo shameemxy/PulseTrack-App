@@ -28,7 +28,7 @@ export const DisasterModeScreen: React.FC = () => {
 
   const handleSOS = () => {
     void executeTier1Alert('DISASTER_SOS');
-    if (!isStealthMode) void audioSirenService.startSiren();
+    if (!isStealthMode) audioSirenService.scheduleSirenAfterAutoClip();
     navigation.navigate('VictimDashboard');
   };
 

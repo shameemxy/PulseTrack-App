@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { View, Text, Pressable, Modal, Vibration, StyleSheet } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, Pressable, Modal, Vibration, AppState, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
@@ -17,37 +17,62 @@ export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDisp
   const reason = useEmergencyStore((s) => s.abortReason);
   const tickAbortCountdown = useEmergencyStore((s) => s.tickAbortCountdown);
   const cancelAbortCountdown = useEmergencyStore((s) => s.cancelAbortCountdown);
+  const completeAbortCountdown = useEmergencyStore((s) => s.completeAbortCountdown);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
   const theme = useAppStore((s) => s.theme);
   const language = useAppStore((s) => s.language);
-  const t = getDesignTokens(theme);
+  // Stealth-aware: a bright native Modal sits above the OLED blackout veil and would expose the alert.
+  const t = getDesignTokens(theme, isStealthMode);
+
+  const dispatchedRef = useRef(false);
+  const lastVibratedRef = useRef<number | null>(null);
+  const counting = sec !== null;
+
+  // The countdown is derived from a wall-clock deadline, so it can't stall or drift when JS timers are
+  // throttled (screen off / app backgrounded). Re-derive 4x per second and again the moment the app resumes.
+  useEffect(() => {
+    if (!counting) {
+      dispatchedRef.current = false;
+      lastVibratedRef.current = null;
+      return;
+    }
+    const interval = setInterval(() => {
+      tickAbortCountdown();
+    }, 250);
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') tickAbortCountdown();
+    });
+    return () => {
+      clearInterval(interval);
+      appSub.remove();
+    };
+  }, [counting, tickAbortCountdown]);
 
   useEffect(() => {
     if (sec === null) return;
     if (sec === 0) {
+      if (dispatchedRef.current) return;
+      dispatchedRef.current = true;
       const triggerReason = reason ?? 'AUTO_COUNTDOWN';
-      cancelAbortCountdown();
+      completeAbortCountdown();
       void executeTier1Alert(triggerReason);
-      if (!isStealthMode) void audioSirenService.startSiren();
+      if (!isStealthMode) audioSirenService.scheduleSirenAfterAutoClip();
       onDispatched();
       return;
     }
 
-    if (!isStealthMode) {
+    if (!isStealthMode && lastVibratedRef.current !== sec) {
+      lastVibratedRef.current = sec;
       Vibration.vibrate(250);
     }
-    const timer = setTimeout(() => {
-      tickAbortCountdown();
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [sec, reason, isStealthMode, tickAbortCountdown, cancelAbortCountdown, onDispatched]);
+  }, [sec, reason, isStealthMode, completeAbortCountdown, onDispatched]);
 
   if (sec === null) return null;
 
   const isRouteDev = Boolean(reason && reason.includes('ROUTE'));
 
   return (
-    <Modal visible animationType="fade" transparent>
+    <Modal visible animationType="fade" transparent statusBarTranslucent>
       <View style={[styles.backdrop, { backgroundColor: t.bg }]}>
         <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
           <View style={[styles.iconCircle, { backgroundColor: t.crimsonSoft }]}>
@@ -72,7 +97,7 @@ export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDisp
           <Text style={[styles.digits, tabular, { color: t.textPrimary }]}>{sec}</Text>
 
           <Pressable
-            onPress={cancelAbortCountdown}
+            onPress={() => cancelAbortCountdown()}
             style={({ pressed }) => [
               styles.abortBtn,
               { backgroundColor: t.primaryBg },

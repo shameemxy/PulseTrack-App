@@ -22,11 +22,10 @@ import { useGroupStore } from '../../stores/useGroupStore';
 import { useMeshStore } from '../../stores/useMeshStore';
 import { telemetryService, type RoutePoint } from '../../services/telemetry';
 import { bleMeshService } from '../../services/tier3_ble_mesh';
-import {
-  geocodeDestination,
-  fetchRoadRoute,
-  distanceToRouteMeters,
-} from '../../services/routing';
+import { geocodeDestination, fetchRoadRoute } from '../../services/routing';
+import { routeWatchdog, type WatchdogStatus } from '../../services/routeWatchdog';
+import { destinationPoint } from '../../services/routeGeometry';
+import { KeyboardSafe } from '../../components/common/KeyboardSafe';
 import { executeTier1Alert } from '../../services/tier1_internet';
 import { audioSirenService } from '../../services/audioSiren';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
@@ -36,7 +35,10 @@ import type { RootStackParamList } from '../../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'TravelMode'>;
 
-const DEVIATION_THRESHOLD_M = 300;
+const SIM_DRIFT_M = 400;
+const DEMO_ROUTE_LENGTH_M = 2000;
+/** Fallback start (Mangalore) when no GPS fix exists yet, e.g. indoors on first launch. */
+const FALLBACK_START: LatLngPoint = { latitude: 12.9141, longitude: 74.856 };
 
 export const TravelModeScreen: React.FC = () => {
   const navigation = useNavigation<Nav>();
@@ -47,7 +49,6 @@ export const TravelModeScreen: React.FC = () => {
   const coordinates = useEmergencyStore((s) => s.coordinates);
   const hasLocationFix = useEmergencyStore((s) => s.hasLocationFix);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
-  const startAbortCountdown = useEmergencyStore((s) => s.startAbortCountdown);
   const setRouteContext = useEmergencyStore((s) => s.setRouteContext);
 
   const squadCode = useGroupStore((s) => s.squadCode);
@@ -63,11 +64,10 @@ export const TravelModeScreen: React.FC = () => {
 
   const [subMode, setSubMode] = useState<'solo' | 'group'>('solo');
   const [destInput, setDestInput] = useState('');
-  const [destLabel, setDestLabel] = useState<string | null>(null);
-  const [plannedRoute, setPlannedRoute] = useState<LatLngPoint[]>([]);
   const [breadcrumbs, setBreadcrumbs] = useState<RoutePoint[]>([]);
   const [routingBusy, setRoutingBusy] = useState(false);
-  const [routeStatus, setRouteStatus] = useState<string>('Set a destination to arm Route Deviation Watchdog.');
+  const [routeNote, setRouteNote] = useState<string | null>(null);
+  const [wd, setWd] = useState<WatchdogStatus>(routeWatchdog.getStatus());
   const [editingPeerId, setEditingPeerId] = useState<string | null>(null);
   const [nickDraft, setNickDraft] = useState('');
 
@@ -78,40 +78,20 @@ export const TravelModeScreen: React.FC = () => {
   }, [subMode, setActiveProfile]);
 
   useEffect(() => telemetryService.subscribeBreadcrumbs(setBreadcrumbs), []);
-
-  // Route deviation check on live GPS updates
-  useEffect(() => {
-    if (plannedRoute.length < 2 || !hasLocationFix) return;
-    const dist = distanceToRouteMeters(
-      { latitude: coordinates.latitude, longitude: coordinates.longitude },
-      plannedRoute
-    );
-    if (dist > DEVIATION_THRESHOLD_M) {
-      setRouteStatus(`Off-route by ${Math.round(dist)}m! Safety check-in triggered.`);
-      setRouteContext({
-        startLabel: 'Current Start Point',
-        destinationLabel: destLabel ?? 'Destination',
-        plannedRoute,
-        deviatedRoute: breadcrumbs.map((b) => ({ latitude: b.latitude, longitude: b.longitude })),
-      });
-      startAbortCountdown('ROUTE_DEVIATION_DETECTED', 15);
-    } else {
-      setRouteStatus(`On route to ${destLabel ?? 'Destination'} (${Math.round(dist)}m from path).`);
-    }
-  }, [coordinates.latitude, coordinates.longitude, hasLocationFix, plannedRoute, destLabel, breadcrumbs, setRouteContext, startAbortCountdown]);
+  useEffect(() => routeWatchdog.subscribe(setWd), []);
 
   const handleSetRoute = async () => {
     if (!destInput.trim() || routingBusy) return;
     setRoutingBusy(true);
-    setRouteStatus('Finding route...');
+    setRouteNote('Finding route...');
     try {
       const place = await geocodeDestination(destInput);
       const startPt: LatLngPoint = hasLocationFix
         ? { latitude: coordinates.latitude, longitude: coordinates.longitude }
-        : { latitude: 12.9141, longitude: 74.856 };
+        : FALLBACK_START;
 
       if (!place) {
-        setRouteStatus('Place not found. Try a city or landmark name (e.g. Mangalore Junction).');
+        setRouteNote('Place not found. Try a city or landmark name (e.g. Mangalore Junction).');
         return;
       }
 
@@ -119,9 +99,8 @@ export const TravelModeScreen: React.FC = () => {
         latitude: place.latitude,
         longitude: place.longitude,
       });
-      setPlannedRoute(path);
-      setDestLabel(place.label);
-      setRouteStatus(`Watchdog armed to ${place.label}. Monitoring route corridor.`);
+      setRouteNote(null);
+      routeWatchdog.arm(path, place.label);
       setRouteContext({
         startLabel: 'Trip Origin',
         destinationLabel: place.label,
@@ -133,31 +112,35 @@ export const TravelModeScreen: React.FC = () => {
     }
   };
 
-  // Demo helper for live presentation: simulates drifting off-route so the 15s check-in & dual route map work immediately
-  const handleSimulateDeviation = () => {
-    const baseLat = hasLocationFix ? coordinates.latitude : 12.9141;
-    const baseLng = hasLocationFix ? coordinates.longitude : 74.856;
-    const activePlan =
-      plannedRoute.length > 1
-        ? plannedRoute
-        : [
-            { latitude: baseLat, longitude: baseLng },
-            { latitude: baseLat + 0.015, longitude: baseLng + 0.015 },
-          ];
-    const simDeviated: LatLngPoint[] = [
-      { latitude: baseLat, longitude: baseLng },
-      { latitude: baseLat + 0.004, longitude: baseLng - 0.006 },
-      { latitude: baseLat + 0.008, longitude: baseLng - 0.012 },
-    ];
-    setPlannedRoute(activePlan);
-    setRouteContext({
-      startLabel: 'Trip Origin',
-      destinationLabel: destLabel || 'Planned Destination',
-      plannedRoute: activePlan,
-      deviatedRoute: simDeviated,
-    });
-    startAbortCountdown('ROUTE_DEVIATION_DETECTED', 15);
+  /**
+   * Demo / verification: creates a coordinate exactly 400 m perpendicular to the planned route and feeds it
+   * through the SAME watchdog path as live GPS (point-to-segment + Haversine, 2-fix confirmation, 15 s check-in).
+   * With no destination set it arms a clearly-labelled 2 km demo route from the current position first,
+   * so it can be shown indoors.
+   */
+  const handleSimulateDrift = () => {
+    if (!routeWatchdog.getStatus().armed) {
+      const start: LatLngPoint = hasLocationFix
+        ? { latitude: coordinates.latitude, longitude: coordinates.longitude }
+        : FALLBACK_START;
+      const demoRoute = [start, destinationPoint(start, 45, DEMO_ROUTE_LENGTH_M)];
+      routeWatchdog.arm(demoRoute, 'Demo route (2 km)');
+      setRouteContext({
+        startLabel: 'Demo Origin',
+        destinationLabel: 'Demo route (2 km)',
+        plannedRoute: demoRoute,
+        deviatedRoute: [],
+      });
+    }
+    setRouteNote(null);
+    routeWatchdog.simulateDrift(SIM_DRIFT_M);
   };
+
+  const mapDeviatedRoute: LatLngPoint[] = [
+    ...breadcrumbs.map((b) => ({ latitude: b.latitude, longitude: b.longitude })),
+    ...wd.simulatedTrail,
+  ];
+  const simulatedPoint = wd.simulatedTrail.length > 0 ? wd.simulatedTrail[wd.simulatedTrail.length - 1] : null;
 
   const handleDropRally = () => {
     if (!hasLocationFix) return;
@@ -170,7 +153,7 @@ export const TravelModeScreen: React.FC = () => {
 
   const handleSOS = () => {
     void executeTier1Alert(subMode === 'group' ? `GROUP_SOS_${squadCode || 'SQUAD'}` : 'SOLO_TRAVEL_SOS');
-    if (!isStealthMode) void audioSirenService.startSiren();
+    if (!isStealthMode) audioSirenService.scheduleSirenAfterAutoClip();
     navigation.navigate('VictimDashboard');
   };
 
@@ -180,7 +163,12 @@ export const TravelModeScreen: React.FC = () => {
     <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
       <AppHeader title="Travel Safety" showBack showActionPills />
 
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <KeyboardSafe>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Solo | Group Segmented Switch */}
         <View style={[styles.segWrap, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
           {(['solo', 'group'] as const).map((m) => {
@@ -207,8 +195,9 @@ export const TravelModeScreen: React.FC = () => {
         {/* Large Prominent Travel Map (280px per PRD) */}
         <ZoneMap
           height={280}
-          plannedRoute={plannedRoute}
-          deviatedRoute={breadcrumbs.map((b) => ({ latitude: b.latitude, longitude: b.longitude }))}
+          plannedRoute={wd.plannedRoute}
+          deviatedRoute={mapDeviatedRoute}
+          simulatedPoint={simulatedPoint}
           rallyPoint={subMode === 'group' ? rallyPoint : null}
           showNearbyPins
         />
@@ -238,17 +227,22 @@ export const TravelModeScreen: React.FC = () => {
               )}
             </Pressable>
           </View>
-          <Text style={[styles.statusNote, { color: t.textSecondary }]}>{routeStatus}</Text>
+          <Text style={[styles.statusNote, { color: t.textSecondary }]}>{routeNote ?? wd.message}</Text>
 
           <Pressable
-            onPress={handleSimulateDeviation}
+            onPress={handleSimulateDrift}
             style={[styles.simBtn, { backgroundColor: t.amberSoft }]}
           >
             <MaterialCommunityIcons name="alert-decagram-outline" size={16} color={t.amber} />
             <Text style={[styles.simText, { color: t.amber }]}>
-              Test Route Deviation Check-In (15s Timer)
+              Simulate {SIM_DRIFT_M} m Off-Route Drift (15s Check-In)
             </Text>
           </Pressable>
+          {wd.simulatedTrail.length > 0 ? (
+            <Pressable onPress={() => routeWatchdog.clearSimulation()} style={styles.simClear}>
+              <Text style={[styles.simText, { color: t.textSecondary }]}>Clear simulation</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {/* Group Mode Special Tools */}
@@ -392,6 +386,7 @@ export const TravelModeScreen: React.FC = () => {
           </Text>
         </Pressable>
       </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 };
@@ -422,6 +417,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   simText: { fontSize: 12, fontWeight: '700' },
+  simClear: { alignSelf: 'center', paddingVertical: 8 },
   groupBtnRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   groupPill: {
     flex: 1,

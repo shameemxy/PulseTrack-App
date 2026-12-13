@@ -2,7 +2,7 @@ import Fuse from 'fuse.js';
 import protocolsData from '../data/survivalProtocols.json';
 import { isBackendConfigured } from '../config/env';
 import { useAppStore } from '../stores/useAppStore';
-import { supabase } from './supabase';
+import { supabase, ensureSession } from './supabase';
 import type { SurvivalProtocol } from '../types';
 
 const typedProtocols = protocolsData as SurvivalProtocol[];
@@ -48,6 +48,8 @@ export class SurvivalGuideService {
     }
 
     try {
+      // survival-rag requires a signed-in (anonymous is fine) session.
+      await ensureSession();
       const { data, error } = await supabase.functions.invoke('survival-rag', {
         body: {
           query,

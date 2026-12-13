@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, ScrollView, Linking, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, Linking, Switch, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -30,6 +30,8 @@ export const DefaultModeScreen: React.FC = () => {
   const language = useAppStore((s) => s.language);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
   const startAbortCountdown = useEmergencyStore((s) => s.startAbortCountdown);
+  const timerEnabled = useAppStore((s) => s.checkInTimerEnabled);
+  const setTimerEnabled = useAppStore((s) => s.setCheckInTimerEnabled);
 
   const [timeLeft, setTimeLeft] = useState(300); // 5:00 Auto-Deploy check-in timer
   const [paused, setPaused] = useState(false);
@@ -37,7 +39,7 @@ export const DefaultModeScreen: React.FC = () => {
   const t = getDesignTokens(theme, isStealthMode);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || !timerEnabled) return;
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -48,11 +50,11 @@ export const DefaultModeScreen: React.FC = () => {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [paused, startAbortCountdown]);
+  }, [paused, timerEnabled, startAbortCountdown]);
 
   const handleManualSOS = () => {
     void executeTier1Alert('MANUAL_DEFAULT_SOS');
-    if (!isStealthMode) void audioSirenService.startSiren();
+    if (!isStealthMode) audioSirenService.scheduleSirenAfterAutoClip();
     navigation.navigate('VictimDashboard');
   };
 
@@ -67,23 +69,41 @@ export const DefaultModeScreen: React.FC = () => {
         {/* Auto-Deploy Timer Bento Card (exact match to PulseTrackWeb VictimUI) */}
         <View style={[styles.timerCard, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
           <View style={styles.badgeRow}>
+            <Switch
+              value={timerEnabled}
+              onValueChange={(v) => {
+                setTimeLeft(300);
+                setPaused(false);
+                setTimerEnabled(v);
+              }}
+              trackColor={{ false: t.switchOff, true: t.switchOn }}
+              thumbColor="#FFFFFF"
+            />
             <View
               style={[
                 styles.statusBadge,
-                { backgroundColor: paused ? t.amberSoft : t.emeraldSoft },
+                { backgroundColor: !timerEnabled || paused ? t.amberSoft : t.emeraldSoft },
               ]}
             >
               <Text
                 style={[
                   styles.statusBadgeText,
-                  { color: paused ? t.amber : t.emerald },
+                  { color: !timerEnabled || paused ? t.amber : t.emerald },
                 ]}
               >
-                {(paused ? tr(language, 'paused') : tr(language, 'monitoring')).toUpperCase()}
+                {(!timerEnabled ? 'OFF' : paused ? tr(language, 'paused') : tr(language, 'monitoring')).toUpperCase()}
               </Text>
             </View>
           </View>
 
+          {!timerEnabled ? (
+            <Text style={[styles.timerSub, { color: t.textSecondary, marginTop: 12 }]}>
+              Check-in timer is off. Turn it on to be asked to confirm you are safe every 5 minutes; if you
+              don't respond, an SOS countdown starts.
+            </Text>
+          ) : null}
+          {timerEnabled ? (
+          <>
           <Text
             style={[
               styles.timerDigits,
@@ -130,6 +150,8 @@ export const DefaultModeScreen: React.FC = () => {
               </Text>
             </Pressable>
           </View>
+          </>
+          ) : null}
         </View>
 
         {/* Compact Map (160px per PRD) */}
@@ -176,7 +198,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   body: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 36, gap: 14 },
   timerCard: { borderRadius: 24, padding: 20, alignItems: 'center' },
-  badgeRow: { width: '100%', flexDirection: 'row', justifyContent: 'flex-start' },
+  badgeRow: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   statusBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
   timerDigits: { fontSize: 56, fontWeight: '700', letterSpacing: -2, marginTop: 12 },

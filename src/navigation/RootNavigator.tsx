@@ -8,9 +8,7 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ModeHubScreen } from '../screens/ModeHubScreen';
-import { DefaultModeScreen } from '../screens/modes/DefaultModeScreen';
-import { TravelModeScreen } from '../screens/modes/TravelModeScreen';
-import { DisasterModeScreen } from '../screens/modes/DisasterModeScreen';
+import { ProtectionScreen } from '../screens/ProtectionScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { VictimDashboardScreen } from '../screens/VictimDashboardScreen';
 import { SafeDashboardScreen } from '../screens/SafeDashboardScreen';
@@ -33,6 +31,7 @@ export type RootStackParamList = {
   Permissions: undefined;
   ModeHub: undefined;
   Home: undefined;
+  Protection: undefined;
   DefaultMode: undefined;
   TravelMode: undefined;
   DisasterMode: undefined;
@@ -105,9 +104,11 @@ export const RootNavigator: React.FC = () => {
           >
             <Stack.Screen name="ModeHub" component={ModeHubScreen} />
             <Stack.Screen name="Home" component={ModeHubScreen} />
-            <Stack.Screen name="DefaultMode" component={DefaultModeScreen} />
-            <Stack.Screen name="TravelMode" component={TravelModeScreen} />
-            <Stack.Screen name="DisasterMode" component={DisasterModeScreen} />
+            <Stack.Screen name="Protection" component={ProtectionScreen} />
+            {/* Legacy route aliases: every old navigate('DefaultMode' | 'TravelMode' | 'DisasterMode') lands here. */}
+            <Stack.Screen name="DefaultMode" component={ProtectionScreen} />
+            <Stack.Screen name="TravelMode" component={ProtectionScreen} />
+            <Stack.Screen name="DisasterMode" component={ProtectionScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen
               name="VictimDashboard"

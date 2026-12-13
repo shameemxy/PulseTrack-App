@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, ScrollView, Alert, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Pressable, ScrollView, Alert, Switch, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardSafe } from '../components/common/KeyboardSafe';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -12,6 +12,8 @@ import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../theme/design
 export const SettingsScreen: React.FC = () => {
   const navigation = useNavigation();
   const theme = useAppStore((s) => s.theme);
+  const demoTools = useAppStore((s) => s.demoToolsEnabled);
+  const setDemoTools = useAppStore((s) => s.setDemoToolsEnabled);
   const t = getDesignTokens(theme);
 
   const storedPhone = useProfileStore((s) => s.phoneNumber);
@@ -210,6 +212,21 @@ export const SettingsScreen: React.FC = () => {
             <Text style={{ color: t.blue, fontWeight: '700' }}>Add Emergency Contact</Text>
           </Pressable>
         ) : null}
+
+        <View style={[styles.demoRow, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.textPrimary, fontWeight: '700', fontSize: 14 }}>Demo Tools</Text>
+            <Text style={{ color: t.textSecondary, fontSize: 12, marginTop: 2 }}>
+              Show the Simulate Off-Route Drift button on the Protection screen.
+            </Text>
+          </View>
+          <Switch
+            value={demoTools}
+            onValueChange={setDemoTools}
+            trackColor={{ false: t.switchOff, true: t.switchOn }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
       </ScrollView>
       </KeyboardSafe>
     </SafeAreaView>
@@ -217,6 +234,7 @@ export const SettingsScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  demoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 24, padding: 18, marginTop: 14 },
   flex: { flex: 1 },
   safe: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 12 },

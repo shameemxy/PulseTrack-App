@@ -26,6 +26,7 @@ const WINDOW_SIZE = 3;
 const HITS_REQUIRED = 2;
 /** A single sample at/above this level triggers immediately (genuine loud shout / impact sound). */
 const IMMEDIATE_TRIGGER_DB = 92;
+const HIGH_SENSITIVITY_AUDIO_DB = 5;
 
 export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
   showThresholds = true,
@@ -141,7 +142,10 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
             }
             recordNoisePeak(spl);
 
-            const thresh = useTelemetryStore.getState().noiseThresholdDb;
+            // High-Sensitivity (Disaster) lowers the audio trigger by 5 dB; read live, not from a stale closure.
+            const thresh =
+              useTelemetryStore.getState().noiseThresholdDb -
+              (useAppStore.getState().highSensitivity ? HIGH_SENSITIVITY_AUDIO_DB : 0);
             const em = useEmergencyStore.getState();
 
             recentSamples = [...recentSamples.slice(-(WINDOW_SIZE - 1)), spl];

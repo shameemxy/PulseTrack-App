@@ -99,9 +99,8 @@ class TelemetryService {
         return;
       }
 
-      const activeMode = useAppStore.getState().activeProfile;
       const { impactThresholdMs2 } = useTelemetryStore.getState();
-      const multiplier = activeMode === 'disaster' ? 0.85 : 1.0;
+      const multiplier = useAppStore.getState().highSensitivity ? 0.85 : 1.0;
 
       const res = this.impactDetector.push(motionMs2, now, impactThresholdMs2 * multiplier);
       if (res.triggered) {

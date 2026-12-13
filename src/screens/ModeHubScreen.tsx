@@ -12,56 +12,15 @@ import { useProfileStore } from '../stores/useProfileStore';
 import { getDesignTokens, cardShadow } from '../theme/design';
 import { tr } from '../i18n/translations';
 import type { RootStackParamList } from '../navigation/RootNavigator';
-import type { UserProfileMode } from '../types';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'ModeHub'>;
-type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
-
-interface ModeCard {
-  id: UserProfileMode;
-  route: 'DefaultMode' | 'TravelMode' | 'DisasterMode';
-  title: string;
-  tag: string;
-  desc: string;
-  icon: IconName;
-  tint: 'emerald' | 'blue' | 'crimson';
-}
-
-const MODES: ModeCard[] = [
-  {
-    id: 'default',
-    route: 'DefaultMode',
-    title: 'Default Standby',
-    tag: 'DAILY PERSONAL SAFETY',
-    desc: 'Auto-Deploy timer, live Motion & Audio monitoring, compact radar map, and 1-tap India emergency dialer.',
-    icon: 'shield-check-outline',
-    tint: 'emerald',
-  },
-  {
-    id: 'travel_solo',
-    route: 'TravelMode',
-    title: 'Travel — Solo & Group',
-    tag: 'ROUTE WATCHDOG & SQUAD',
-    desc: 'Set your route for deviation check-ins (15s timer), group nicknaming, roll call, rally pin, and Android experimental BLE.',
-    icon: 'map-marker-path',
-    tint: 'blue',
-  },
-  {
-    id: 'disaster',
-    route: 'DisasterMode',
-    title: 'Disaster Response',
-    tag: 'COLLAPSE · STEALTH · RAG',
-    desc: 'High-sensitivity triggers, OLED Stealth, 3000Hz offline siren, nearby pins, and Offline + Online Survival Assistant.',
-    icon: 'alert-octagon-outline',
-    tint: 'crimson',
-  },
-];
 
 export const ModeHubScreen: React.FC = () => {
   const navigation = useNavigation<Nav>();
   const theme = useAppStore((s) => s.theme);
   const language = useAppStore((s) => s.language);
-  const setActiveProfile = useAppStore((s) => s.setActiveProfile);
+  const highSensitivity = useAppStore((s) => s.highSensitivity);
+  const watchdog = useAppStore((s) => s.watchdog);
   const isEmergencyActive = useEmergencyStore((s) => s.isEmergencyActive);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
   const fullName = useProfileStore((s) => s.fullName);
@@ -70,11 +29,12 @@ export const ModeHubScreen: React.FC = () => {
 
   const t = getDesignTokens(theme, isStealthMode);
 
-  const accentFor = (tint: ModeCard['tint']) => {
-    if (tint === 'emerald') return { fg: t.emerald, bg: t.emeraldSoft };
-    if (tint === 'blue') return { fg: t.blue, bg: t.blueSoft };
-    return { fg: t.crimson, bg: t.crimsonSoft };
-  };
+  const protectionSummary = [
+    highSensitivity ? 'High-Sensitivity ON' : null,
+    watchdog.enabled ? `Route Watchdog · ${watchdog.subMode === 'group' ? 'Group' : 'Solo'}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
@@ -98,38 +58,29 @@ export const ModeHubScreen: React.FC = () => {
         {/* Live Protection Health Monitor */}
         <ProtectionHealthCard />
 
-        <Text style={[styles.sectionLabel, { color: t.textMuted }]}>SELECT OPERATING MODE</Text>
-
-        <View style={styles.modeList}>
-          {MODES.map((m) => {
-            const colors = accentFor(m.tint);
-            return (
-              <Pressable
-                key={m.id}
-                onPress={() => {
-                  setActiveProfile(m.id);
-                  navigation.navigate(m.route);
-                }}
-                style={({ pressed }) => [
-                  styles.modeCard,
-                  { backgroundColor: t.card },
-                  cardShadow(t.isDark),
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <View style={[styles.modeIcon, { backgroundColor: colors.bg }]}>
-                  <MaterialCommunityIcons name={m.icon} size={24} color={colors.fg} />
-                </View>
-                <View style={styles.flex}>
-                  <Text style={[styles.modeTag, { color: colors.fg }]}>{m.tag}</Text>
-                  <Text style={[styles.modeTitle, { color: t.textPrimary }]}>{m.title}</Text>
-                  <Text style={[styles.modeDesc, { color: t.textSecondary }]}>{m.desc}</Text>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={22} color={t.textMuted} />
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* Single entry into the unified Protection screen */}
+        <Pressable
+          onPress={() => navigation.navigate('Protection')}
+          style={({ pressed }) => [
+            styles.modeCard,
+            { backgroundColor: t.card },
+            cardShadow(t.isDark),
+            pressed && { opacity: 0.85 },
+          ]}
+        >
+          <View style={[styles.modeIcon, { backgroundColor: t.emeraldSoft }]}>
+            <MaterialCommunityIcons name="shield-check-outline" size={24} color={t.emerald} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={[styles.modeTag, { color: t.emerald }]}>LIVE PROTECTION</Text>
+            <Text style={[styles.modeTitle, { color: t.textPrimary }]}>Protection</Text>
+            <Text style={[styles.modeDesc, { color: t.textSecondary }]}>
+              {protectionSummary ||
+                'SOS, motion & audio monitoring, route watchdog, high-sensitivity disaster mode and India emergency dialer.'}
+            </Text>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={22} color={t.textMuted} />
+        </Pressable>
 
         <View style={styles.quickRow}>
           <Pressable

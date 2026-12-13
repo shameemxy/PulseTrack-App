@@ -4,6 +4,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { env, isBackendConfigured } from '../config/env';
 import type {
+  ContactNotification,
   DispatchedHelpline,
   EmergencyContact,
   IncidentPrivate,
@@ -121,7 +122,10 @@ export type IncidentPublicInsert = Pick<
   | 'route_deviated'
   | 'trigger_peak_ms2'
   | 'trigger_peak_db'
->;
+> & {
+  /** `pending_confirmation` = locked pre-alert written at countdown t=0; omitted/`active` = direct SOS. */
+  status?: 'active' | 'pending_confirmation';
+};
 
 export type IncidentPrivateInsert = Pick<
   IncidentPrivate,
@@ -205,10 +209,8 @@ export async function writeIncident(job: IncidentWriteJob): Promise<WriteResult>
       }
     }
 
-    // Trigger initial Gemini AI triage immediately once rows are stored
-    void supabase.functions
-      .invoke('triage-incident', { body: { incident_id: job.incidentId } })
-      .catch(() => undefined);
+    // AI triage + contact notification are started server-side by the incidents_public activation trigger
+    // (pending_confirmation rows are triaged only once they become active).
 
     return { kind: 'ok' };
   } catch (err) {
@@ -216,9 +218,65 @@ export async function writeIncident(job: IncidentWriteJob): Promise<WriteResult>
   }
 }
 
+/** pending_confirmation -> active. Idempotent: already-active (e.g. promoted by the dead-man's switch) is success. */
+export async function confirmIncidentRemote(incidentId: string): Promise<WriteResult> {
+  try {
+    await ensureSession();
+    const { data, error, status } = await supabase.rpc('confirm_my_incident', { p_incident_id: incidentId });
+    if (error) return classifyError(error, status);
+    const result = data as RpcResult | null;
+    if (result?.success) return { kind: 'ok' };
+    if (result?.code === 'NOT_FOUND' || result?.code === 'UNAUTHENTICATED') {
+      return { kind: 'retry', message: 'Incident not synced yet' };
+    }
+    return { kind: 'permanent', message: result?.code ?? 'confirm_my_incident failed' };
+  } catch (err) {
+    return classifyError(err as ErrorLike);
+  }
+}
+
+/** pending_confirmation -> aborted (or the 120 s device-lost grace abort). Too-late aborts are not errors. */
+export async function abortIncidentRemote(incidentId: string): Promise<WriteResult> {
+  try {
+    await ensureSession();
+    const { data, error, status } = await supabase.rpc('abort_my_incident', { p_incident_id: incidentId });
+    if (error) return classifyError(error, status);
+    const result = data as RpcResult | null;
+    if (result?.success || result?.code === 'NOT_PENDING') return { kind: 'ok' };
+    if (result?.code === 'NOT_FOUND' || result?.code === 'UNAUTHENTICATED') {
+      return { kind: 'retry', message: 'Incident not synced yet' };
+    }
+    return { kind: 'permanent', message: result?.code ?? 'abort_my_incident failed' };
+  } catch (err) {
+    return classifyError(err as ErrorLike);
+  }
+}
+
+export async function fetchContactNotifications(incidentId: string): Promise<ContactNotification[]> {
+  if (!isBackendConfigured) return [];
+  try {
+    await ensureSession();
+    const { data, error } = await supabase
+      .from('contact_notifications')
+      .select('*')
+      .eq('incident_id', incidentId)
+      .order('created_at', { ascending: true });
+    if (error || !data) return [];
+    return data as ContactNotification[];
+  } catch {
+    return [];
+  }
+}
+
 export async function resolveIncidentRemote(incidentId: string): Promise<WriteResult> {
   try {
     await ensureSession();
+    // Within 120 s of the dead-man's switch promoting this incident (device_lost), closing it is a
+    // "False alarm, I am safe" abort that also notifies the contacts. For any other incident this is a no-op.
+    const abort = await supabase.rpc('abort_my_incident', { p_incident_id: incidentId });
+    const abortResult = abort.data as (RpcResult & { status?: string }) | null;
+    if (!abort.error && abortResult?.success) return { kind: 'ok' };
+
     const { data, error, status } = await supabase.rpc('resolve_my_incident', {
       p_incident_id: incidentId,
     });

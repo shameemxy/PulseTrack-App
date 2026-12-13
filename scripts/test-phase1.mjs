@@ -11,6 +11,7 @@ import {
 import { backoffMs, selectRunnable } from '../src/services/outboxOrder.ts';
 import { recordMotionPeak, recordNoisePeak, snapshotPeaks, resetPeaks } from '../src/services/peakTracker.ts';
 import { ImpactDetector } from '../src/services/impactDetector.ts';
+import { normalizePhone } from '../supabase/functions/notify-contacts/phone.ts';
 import {
   computeBaseScore,
   clampFinalScore,
@@ -192,6 +193,32 @@ test('a backing-off entry blocks only later entries of the SAME incident', () =>
 test('force ignores backoff but keeps order; older incident first', () => {
   const q = [E('iB', 'incident', 'B', 9, 99999), E('iA', 'incident', 'A', 2, 99999), E('rA', 'resolve', 'A', 3, 99999)];
   assert.deepEqual(selectRunnable(q, 0, true).map((e) => e.id), ['iA', 'rA', 'iB']);
+});
+
+test('confirm runs before media and abort runs last (locked pre-alert ordering)', () => {
+  const q = [
+    E('a', 'abort', 'A', 9),
+    E('m', 'media', 'A', 5),
+    E('c', 'confirm', 'A', 5),
+    E('i', 'incident', 'A', 1),
+  ];
+  assert.deepEqual(selectRunnable(q, 100).map((e) => e.id), ['i', 'c', 'm', 'a']);
+});
+
+console.log('notify-contacts phone normalisation');
+test('10-digit Indian numbers get +91', () => {
+  assert.equal(normalizePhone('9480486500'), '+919480486500');
+  assert.equal(normalizePhone('94804 86500'), '+919480486500');
+  assert.equal(normalizePhone('09480486500'), '+919480486500');
+  assert.equal(normalizePhone('919480486500'), '+919480486500');
+});
+test('E.164 numbers pass through, junk is rejected', () => {
+  assert.equal(normalizePhone('+91 94804-86500'), '+919480486500');
+  assert.equal(normalizePhone('+14155238886'), '+14155238886');
+  assert.equal(normalizePhone('0091 9480486500'), '+919480486500');
+  assert.equal(normalizePhone('12345'), null);
+  assert.equal(normalizePhone(''), null);
+  assert.equal(normalizePhone('abc'), null);
 });
 
 console.log('peak tracker');

@@ -8,7 +8,7 @@ import {
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-pulsetrack-secret',
 };
 
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
@@ -102,6 +102,28 @@ async function authorize(
   return { ok: false, status: 403, error: 'Not allowed to triage this incident' };
 }
 
+/** Constant-time string compare (both sides hashed first so length never leaks). */
+async function safeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const x = new Uint8Array(ha);
+  const y = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+/** True when the request carries the DB-side internal secret (pg_net trigger on incident activation). */
+async function isInternalCall(req: Request, admin: SupabaseClient): Promise<boolean> {
+  const provided = req.headers.get('x-pulsetrack-secret');
+  if (!provided) return false;
+  const { data } = await admin.rpc('get_internal_secret');
+  return typeof data === 'string' && data.length >= 32 && (await safeEqual(provided, data));
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -128,9 +150,25 @@ Deno.serve(async (req) => {
       .select('user_id')
       .eq('id', incident_id)
       .maybeSingle();
-    const auth = await authorize(req, supabase, (owner?.user_id as string | undefined) ?? null);
-    if (!auth.ok) return json({ error: auth.error }, auth.status);
+    const internal = await isInternalCall(req, supabase);
+    if (!internal) {
+      const auth = await authorize(req, supabase, (owner?.user_id as string | undefined) ?? null);
+      if (!auth.ok) return json({ error: auth.error }, auth.status);
+    }
     if (!owner) return json({ error: 'Incident not found' }, 404);
+
+    if (internal) {
+      // The activation trigger can fire a moment before the client writes incidents_private; wait briefly.
+      for (let i = 0; i < 8; i++) {
+        const { data: row } = await supabase
+          .from('incidents_private')
+          .select('incident_id')
+          .eq('incident_id', incident_id)
+          .maybeSingle();
+        if (row) break;
+        await new Promise((r) => setTimeout(r, 750));
+      }
+    }
 
     const runStartedAt = new Date().toISOString();
 

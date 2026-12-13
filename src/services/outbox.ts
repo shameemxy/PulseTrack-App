@@ -7,6 +7,8 @@ import { useEmergencyStore } from '../stores/useEmergencyStore';
 import {
   writeIncident,
   resolveIncidentRemote,
+  confirmIncidentRemote,
+  abortIncidentRemote,
   flagDuressRemote,
   updateIncidentLocationRemote,
   type IncidentWriteJob,
@@ -36,7 +38,9 @@ export type OutboxEntry =
   | (BaseEntry & { type: 'media'; media: MediaJob })
   | (BaseEntry & { type: 'duress' })
   | (BaseEntry & { type: 'location'; heartbeat: LocationHeartbeat })
-  | (BaseEntry & { type: 'resolve' });
+  | (BaseEntry & { type: 'resolve' })
+  | (BaseEntry & { type: 'confirm' })
+  | (BaseEntry & { type: 'abort' });
 
 export type OutboxEventType = 'sent' | 'failed' | 'blocked' | 'retry' | 'closed';
 
@@ -145,6 +149,16 @@ export function enqueueResolve(incidentId: string): Promise<void> {
   return enqueue({ ...fresh(), type: 'resolve', id: `resolve:${incidentId}`, incidentId });
 }
 
+/** Countdown expired / user confirmed: promotes the locked pre-alert to an active SOS (runs before media). */
+export function enqueueConfirm(incidentId: string): Promise<void> {
+  return enqueue({ ...fresh(), type: 'confirm', id: `confirm:${incidentId}`, incidentId });
+}
+
+/** User aborted the countdown: closes the locked pre-alert so nobody is notified. */
+export function enqueueAbort(incidentId: string): Promise<void> {
+  return enqueue({ ...fresh(), type: 'abort', id: `abort:${incidentId}`, incidentId });
+}
+
 export function enqueueDuress(incidentId: string): Promise<void> {
   return enqueue({ ...fresh(), type: 'duress', id: `duress:${incidentId}`, incidentId });
 }
@@ -192,6 +206,10 @@ async function execute(entry: OutboxEntry): Promise<ExecResult> {
       return updateIncidentLocationRemote(entry.incidentId, entry.heartbeat);
     case 'resolve':
       return resolveIncidentRemote(entry.incidentId);
+    case 'confirm':
+      return confirmIncidentRemote(entry.incidentId);
+    case 'abort':
+      return abortIncidentRemote(entry.incidentId);
   }
 }
 
@@ -209,12 +227,17 @@ async function applyResult(
     const em = useEmergencyStore.getState();
     const isActiveIncident = em.activeIncidentId === entry.incidentId;
     const isIncidentRow = entry.type === 'incident';
+    // The SOS counts as delivered when an ACTIVE incident row lands, or when a pending one is confirmed.
+    // A pending_confirmation insert alone is only the locked pre-alert, not a delivered SOS.
+    const marksDelivered =
+      (entry.type === 'incident' && entry.job.publicRow.status !== 'pending_confirmation') ||
+      entry.type === 'confirm';
 
     if (result.kind === 'ok' || result.kind === 'closed') {
       queue.splice(idx, 1);
       if (result.kind === 'ok') {
         tally.sent += 1;
-        if (isIncidentRow) {
+        if (marksDelivered) {
           deliveredIncidents.add(entry.incidentId);
           tally.delivered.push(entry.incidentId);
           if (isActiveIncident) {
@@ -242,6 +265,26 @@ async function applyResult(
         // Without its incident row nothing queued behind it can ever succeed (FK / ownership checks).
         const dependents = queue.filter((e) => e.incidentId === entry.incidentId);
         const remaining = queue.filter((e) => e.incidentId !== entry.incidentId);
+
+        // The locked pre-alert could not be stored (e.g. backend not migrated yet). If the user already confirmed
+        // the SOS, degrade to a direct ACTIVE insert so the alert is never lost; if they aborted, drop everything.
+        if (
+          entry.type === 'incident' &&
+          entry.job.publicRow.status === 'pending_confirmation' &&
+          dependents.some((d) => d.type === 'confirm')
+        ) {
+          const directJob: IncidentWriteJob = {
+            ...entry.job,
+            publicRow: { ...entry.job.publicRow, status: 'active' },
+          };
+          remaining.push(
+            { ...entry, job: directJob, attempts: 0, lastAttemptAt: 0, nextAttemptAt: 0 },
+            ...dependents.filter((d) => d.type !== 'incident' && d.type !== 'confirm' && d.type !== 'abort')
+          );
+          await writeQueue(remaining);
+          tally.lastError = `Pre-alert rejected (${result.message}); sending as direct SOS`;
+          return false;
+        }
         await writeQueue(remaining);
         if (isActiveIncident) {
           em.setDelivery({ cloud: 'failed' });
@@ -264,7 +307,7 @@ async function applyResult(
 
     if (result.kind === 'blocked') {
       tally.lastError = result.message;
-      if (isIncidentRow && isActiveIncident) {
+      if (marksDelivered && isActiveIncident) {
         em.setDelivery({ cloud: 'unavailable' });
         em.setCloudError(result.message);
       }
@@ -274,7 +317,7 @@ async function applyResult(
 
     // retry: exponential backoff, and later entries of this incident wait (FIFO)
     tally.lastError = result.message;
-    if (isIncidentRow && isActiveIncident) em.setCloudError(result.message);
+    if (marksDelivered && isActiveIncident) em.setCloudError(result.message);
 
     const attempts = entry.attempts + 1;
     const exhausted =

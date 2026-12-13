@@ -28,11 +28,11 @@ import { audioSirenService } from '../services/audioSiren';
 import { enqueueResolve, enqueueDuress, flushOutbox } from '../services/outbox';
 import { verifySafePin } from '../services/safePin';
 import { triggerTier2SmsFallback } from '../services/tier2_sms';
-import { supabase, fetchDispatchedHelplines } from '../services/supabase';
+import { supabase, fetchDispatchedHelplines, fetchContactNotifications } from '../services/supabase';
 import { dismissAndroidLockScreenCard } from '../services/lockScreenCard';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../theme/design';
 import { tr } from '../i18n/translations';
-import type { DeliveryChannelState, DispatchedHelpline, IncidentStatus } from '../types';
+import type { ContactNotification, DeliveryChannelState, DispatchedHelpline, IncidentStatus } from '../types';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'VictimDashboard'>;
@@ -77,6 +77,7 @@ export const VictimDashboardScreen: React.FC = () => {
   const [pinEntry, setPinEntry] = useState('');
   /** Identical for a real cancel and a duress cancel, so an onlooker can't tell which one happened. */
   const [showCancelled, setShowCancelled] = useState(false);
+  const [contactReceipts, setContactReceipts] = useState<ContactNotification[]>([]);
 
   // Two-Way Sync: Live Responder Acknowledgement + Incoming Helplines from Command Center
   useEffect(() => {
@@ -104,6 +105,8 @@ export const VictimDashboardScreen: React.FC = () => {
 
     void syncResponderState();
     void fetchDispatchedHelplines(activeIncidentId).then(setIncomingHelplines);
+    const loadReceipts = () => void fetchContactNotifications(activeIncidentId).then(setContactReceipts);
+    loadReceipts();
 
     const channel = supabase
       .channel(`victim_twoway_${activeIncidentId}`)
@@ -134,6 +137,21 @@ export const VictimDashboardScreen: React.FC = () => {
         {
           event: 'INSERT',
           schema: 'public',
+          table: 'contact_notifications',
+          filter: `incident_id=eq.${activeIncidentId}`,
+        },
+        (payload) => {
+          const row = payload.new as ContactNotification | undefined;
+          if (row?.id) {
+            setContactReceipts((prev) => (prev.some((r) => r.id === row.id) ? prev : [...prev, row]));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
           table: 'incident_dispatches',
           filter: `incident_id=eq.${activeIncidentId}`,
         },
@@ -148,6 +166,7 @@ export const VictimDashboardScreen: React.FC = () => {
     const poll = setInterval(() => {
       void syncResponderState();
       void fetchDispatchedHelplines(activeIncidentId).then(setIncomingHelplines);
+      loadReceipts();
     }, 10_000);
 
     return () => {
@@ -419,6 +438,43 @@ export const VictimDashboardScreen: React.FC = () => {
               <Text style={[styles.subActionText, { color: t.blue }]}>Share Live Link</Text>
             </Pressable>
           </View>
+        </View>
+
+        {/* Honest per-contact WhatsApp / SMS receipts written by the notify-contacts Edge Function */}
+        <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+          <Text style={[styles.sectionTag, { color: t.crimson }]}>FAMILY ALERT RECEIPTS</Text>
+          {contactReceipts.length === 0 ? (
+            <Text style={[styles.receiptLabel, { color: t.textSecondary, marginTop: 8 }]}>
+              Waiting for the server to notify your emergency contacts…
+            </Text>
+          ) : (
+            contactReceipts.map((r) => {
+              const channelLabel = r.channel === 'whatsapp' ? 'WhatsApp' : r.channel === 'sms' ? 'SMS' : 'Not sent';
+              const ok = r.status === 'sent';
+              const bg = ok ? t.emeraldSoft : r.status === 'skipped' ? t.amberSoft : t.crimsonSoft;
+              const fg = ok ? t.emerald : r.status === 'skipped' ? t.amber : t.crimson;
+              return (
+                <View key={r.id} style={{ marginTop: 10 }}>
+                  <View style={styles.receiptRow}>
+                    <Text style={[styles.receiptLabel, { color: t.textPrimary, flex: 1 }]} numberOfLines={1}>
+                      {r.contact_name || r.contact_phone || 'Contact'}
+                      {r.kind === 'false_alarm' ? ' · false-alarm notice' : ''}
+                    </Text>
+                    <View style={[styles.pillBadge, { backgroundColor: bg }]}>
+                      <Text style={[styles.pillBadgeText, { color: fg }]}>
+                        {ok ? `${channelLabel} ✓` : `${channelLabel} ✗`}
+                      </Text>
+                    </View>
+                  </View>
+                  {!ok && r.error ? (
+                    <Text style={[styles.receiptLabel, { color: t.textMuted, fontSize: 11, marginTop: 2 }]}>
+                      {r.error}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
         </View>
 
         {/* Auto 10s Audio + Unlimited Extra Manual Photo & Voice Intel */}

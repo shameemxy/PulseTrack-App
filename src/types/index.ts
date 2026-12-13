@@ -10,7 +10,27 @@ export type NetworkQuality = 'strong' | 'weak' | 'offline';
 
 export type MediaWorkflowState = 'idle' | 'recording' | 'compressing' | 'uploading' | 'sent' | 'error';
 
-export type IncidentStatus = 'active' | 'acknowledged' | 'rescued' | 'resolved';
+export type IncidentStatus =
+  | 'pending_confirmation'
+  | 'active'
+  | 'acknowledged'
+  | 'rescued'
+  | 'resolved'
+  | 'aborted';
+
+/** One delivery attempt written by the notify-contacts Edge Function (WhatsApp / SMS receipt). */
+export interface ContactNotification {
+  id: string;
+  incident_id: string;
+  contact_name: string | null;
+  contact_phone: string | null;
+  channel: 'whatsapp' | 'sms' | 'none';
+  kind: 'initial' | 'false_alarm';
+  status: 'sent' | 'failed' | 'skipped';
+  provider_sid: string | null;
+  error: string | null;
+  created_at: string;
+}
 
 export type TriagePriority = 'critical' | 'high' | 'medium' | 'low';
 

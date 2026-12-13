@@ -38,6 +38,8 @@ interface EmergencyState {
   /** Sensor peaks captured when the trigger fired (not the calm reading at dispatch time). */
   triggerPeaks: PeakSnapshot | null;
   activeIncidentId: string | null;
+  /** Id of the locked pre-alert registered at countdown t=0 (becomes activeIncidentId if the countdown expires). */
+  pendingIncidentId: string | null;
   activeAlertId: string | null;
   triggerReason: string | null;
   triggerMode: UserProfileMode | null;
@@ -126,6 +128,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
   abortCooldownUntil: 0,
   triggerPeaks: null,
   activeIncidentId: null,
+  pendingIncidentId: null,
   activeAlertId: null,
   triggerReason: null,
   triggerMode: null,
@@ -159,6 +162,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     const state = get();
     if (state.isEmergencyActive || state.abortCountdownSec !== null) return false;
     if (!bypassCooldown && Date.now() < state.abortCooldownUntil) return false;
+    const pendingIncidentId = Crypto.randomUUID();
     const isRoute = reason.includes('ROUTE');
     const confidence = isRoute ? 82 : reason.includes('IMPACT') ? 76 : 72;
     set({
@@ -166,6 +170,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
       countdownDeadlineAt: Date.now() + seconds * 1000,
       triggerPeaks: snapshotPeaks(),
       abortReason: reason,
+      pendingIncidentId,
       timeline: [
         makeEvent({
           label: isRoute ? 'Route deviation candidate' : 'Anomaly candidate detected',
@@ -176,6 +181,10 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
         }),
       ],
     });
+    // Dead-man's switch: register the locked pre-alert now, so a smashed/dead phone still alerts contacts.
+    void import('../services/pendingIncident')
+      .then((m) => m.beginPending(pendingIncidentId, reason, seconds))
+      .catch((err) => console.warn('[pendingIncident] begin failed:', err));
     return true;
   },
 
@@ -192,8 +201,15 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
   },
 
   cancelAbortCountdown: () => {
+    const pendingId = get().pendingIncidentId;
+    if (pendingId) {
+      void import('../services/pendingIncident')
+        .then((m) => m.abortPending(pendingId))
+        .catch((err) => console.warn('[pendingIncident] abort failed:', err));
+    }
     resetPeaks();
     set({
+      pendingIncidentId: null,
       abortCountdownSec: null,
       countdownDeadlineAt: null,
       triggerPeaks: null,
@@ -213,7 +229,8 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     const existing = get().activeIncidentId;
     if (get().isEmergencyActive && existing) return existing;
 
-    const incidentId = Crypto.randomUUID();
+    // A countdown that expired reuses the id of its already-registered pre-alert.
+    const incidentId = get().pendingIncidentId ?? Crypto.randomUUID();
     const isManual = !reason || reason.includes('MANUAL');
     const prevTimeline = get().timeline;
     const initialEvents: TimelineEvent[] = [
@@ -235,6 +252,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
       triggerPeaks: get().triggerPeaks ?? snapshotPeaks(),
       abortReason: null,
       activeIncidentId: incidentId,
+      pendingIncidentId: null,
       activeAlertId: incidentId.slice(0, 8).toUpperCase(),
       triggerReason: reason ?? null,
       triggerMode: useAppStore.getState().activeProfile,
@@ -263,6 +281,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
       abortReason: null,
       abortCooldownUntil: Date.now() + ABORT_COOLDOWN_MS,
       activeIncidentId: null,
+      pendingIncidentId: null,
       activeAlertId: null,
       triggerReason: null,
       triggerMode: null,

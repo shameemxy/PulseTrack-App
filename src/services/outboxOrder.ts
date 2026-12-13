@@ -26,10 +26,12 @@ export function backoffMs(attempts: number): number {
 /** Insert-before-dependents tiebreak when two entries share the same enqueue timestamp. */
 const TYPE_RANK: Record<string, number> = {
   incident: 0,
+  confirm: 0.5,
   media: 1,
   duress: 1,
   location: 1,
   resolve: 2,
+  abort: 2,
 };
 
 /**

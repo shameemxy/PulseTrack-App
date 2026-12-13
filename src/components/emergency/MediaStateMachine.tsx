@@ -48,7 +48,12 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
   const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [errorNote, setErrorNote] = useState<string | null>(null);
 
+  const [autoCamArmed, setAutoCamArmed] = useState(false);
+
   const cameraRef = useRef<CameraView>(null);
+  const autoCamRef = useRef<CameraView>(null);
+  const autoPhotoStartedRef = useRef(false);
+  const autoPhotoBusyRef = useRef(false);
   const recStartRef = useRef<number>(0);
   const autoTriggeredRef = useRef(false);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -200,6 +205,86 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
     }, 900);
     return () => clearTimeout(tmr);
   }, [autoCaptureOnMount, activeIncidentId]);
+
+  // Automatic single scene photo on SOS. Never prompts for permission and never blocks dispatch/audio:
+  // if camera permission is missing or anything fails, it silently does nothing.
+  useEffect(() => {
+    if (!autoCaptureOnMount || !activeIncidentId || autoPhotoStartedRef.current) return;
+    autoPhotoStartedRef.current = true;
+    let cancelled = false;
+    const tmr = setTimeout(() => {
+      void (async () => {
+        try {
+          const perm = await Camera.getCameraPermissionsAsync();
+          if (perm.granted && !cancelled) setAutoCamArmed(true);
+        } catch {
+          /* camera unavailable: skip silently */
+        }
+      })();
+    }, 1800); // after the auto audio recorder has started
+    return () => {
+      cancelled = true;
+      clearTimeout(tmr);
+    };
+  }, [autoCaptureOnMount, activeIncidentId]);
+
+  const snapAutoPhoto = async () => {
+    if (autoPhotoBusyRef.current) return;
+    autoPhotoBusyRef.current = true;
+    try {
+      await new Promise((r) => setTimeout(r, 700)); // let exposure settle
+      const cam = autoCamRef.current;
+      if (!cam) return;
+      const photo = await Promise.race([
+        cam.takePictureAsync({ quality: 0.5, skipProcessing: true, shutterSound: false }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
+      ]);
+      if (!photo?.uri) return;
+
+      setCapturedPhotoUri(photo.uri);
+      const incidentId = useEmergencyStore.getState().activeIncidentId;
+      if (!incidentId) return;
+
+      const tempId = `autophoto-${Date.now()}`;
+      setClips((prev) => [
+        {
+          id: tempId,
+          kind: 'photo',
+          category: 'auto_sos',
+          localUri: photo.uri,
+          storagePath: null,
+          status: 'uploading',
+          capturedAt: Date.now(),
+        },
+        ...prev,
+      ]);
+      const res = await uploadIncidentMedia({
+        incidentId,
+        localUri: photo.uri,
+        kind: 'photo',
+        category: 'auto_sos',
+      });
+      setClips((prev) =>
+        prev.map((c) =>
+          c.id === tempId
+            ? { ...c, storagePath: res.storagePath, status: res.ok ? 'uploaded' : 'local_only', errorMessage: res.error }
+            : c
+        )
+      );
+      if (res.ok) {
+        useEmergencyStore.getState().addTimelineEvent({
+          label: 'Auto scene photo uploaded',
+          detail: 'Sent to Command Center & Gemini scene vision',
+          source: 'media',
+          status: 'ok',
+        });
+      }
+    } catch {
+      /* silent: auto photo is best-effort */
+    } finally {
+      setAutoCamArmed(false);
+    }
+  };
 
   const openPhotoCapture = async () => {
     setErrorNote(null);
@@ -404,6 +489,18 @@ export const MediaStateMachine: React.FC<MediaStateMachineProps> = ({
         </View>
       ) : null}
 
+      {autoCamArmed ? (
+        <CameraView
+          ref={autoCamRef}
+          style={styles.hiddenCamera}
+          facing="back"
+          mode="picture"
+          mute
+          onCameraReady={() => void snapAutoPhoto()}
+          onMountError={() => setAutoCamArmed(false)}
+        />
+      ) : null}
+
       <Modal visible={cameraOpen} animationType="slide" onRequestClose={() => setCameraOpen(false)}>
         <View style={styles.cameraModal}>
           <CameraView ref={cameraRef} style={styles.cameraView} facing="back" />
@@ -466,6 +563,7 @@ const styles = StyleSheet.create({
   clipLabel: { flex: 1, fontSize: 13, fontWeight: '600' },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  hiddenCamera: { position: 'absolute', width: 2, height: 2, opacity: 0.01, top: 0, left: 0 },
   cameraModal: { flex: 1, backgroundColor: '#000000' },
   cameraView: { flex: 1 },
   cameraControls: {

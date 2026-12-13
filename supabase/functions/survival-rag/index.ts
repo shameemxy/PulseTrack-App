@@ -3,6 +3,16 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -12,9 +22,8 @@ Deno.serve(async (req) => {
     const { query, language = 'English', contextProtocols = [] } = await req.json();
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
     if (!geminiKey || !query) {
-      return new Response(JSON.stringify({ answer: null }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      if (!geminiKey) console.error('[survival-rag] GEMINI_API_KEY is not configured');
+      return json({ answer: null, error: !geminiKey ? 'GEMINI_API_KEY is not configured' : 'query required' });
     }
 
     const prompt = `You are PulseTrack's emergency survival assistant in India (112 national, 108 ambulance, 101 fire, 100 police).
@@ -24,27 +33,26 @@ ${JSON.stringify(contextProtocols)}
 
 User question: ${String(query).slice(0, 350)}`;
 
-    const aiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-        }),
-      }
-    );
+    const aiRes = await fetch(GEMINI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    });
+
+    if (!aiRes.ok) {
+      const detail = (await aiRes.text()).slice(0, 500);
+      console.error(`[survival-rag] Gemini ${GEMINI_MODEL} HTTP ${aiRes.status}: ${detail}`);
+      // Client falls back to the offline protocol corpus when answer is null.
+      return json({ answer: null, error: `Gemini HTTP ${aiRes.status}: ${detail}` });
+    }
 
     const aiJson = await aiRes.json();
     const answer = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+    if (!answer) console.error('[survival-rag] Gemini returned no content');
 
-    return new Response(JSON.stringify({ answer }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return json({ answer });
   } catch (err) {
-    return new Response(JSON.stringify({ error: String(err) }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    console.error('[survival-rag] unhandled error:', err);
+    return json({ error: String(err) }, 500);
   }
 });

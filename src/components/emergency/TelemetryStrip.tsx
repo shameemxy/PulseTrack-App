@@ -19,7 +19,11 @@ interface TelemetryStripProps {
 }
 
 const METER_WARMUP_MS = 2500;
-const SUSTAINED_SPIKE_SAMPLES = 3;
+/** Trigger when at least HITS_REQUIRED of the last WINDOW_SIZE samples are at/above the threshold. */
+const WINDOW_SIZE = 3;
+const HITS_REQUIRED = 2;
+/** A single sample at/above this level triggers immediately (genuine loud shout / impact sound). */
+const IMMEDIATE_TRIGGER_DB = 92;
 
 export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
   showThresholds = true,
@@ -54,7 +58,7 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
     let active = true;
     let timer: ReturnType<typeof setInterval> | null = null;
     const startedAt = Date.now();
-    let consecutiveHighCount = 0;
+    let recentSamples: number[] = [];
 
     const startMeter = async () => {
       try {
@@ -84,44 +88,55 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
 
             if (!st?.isRecording || typeof st.metering !== 'number') return;
 
-            // Ignore invalid buffer init values (0 on Android, <= -159 silence floor)
+            const inWarmup = Date.now() - startedAt < METER_WARMUP_MS;
+
+            // Ignore invalid buffer init values (<= -159 silence floor). Android reports ~0 while the
+            // buffer initialises; after warm-up a value near 0 dBFS is a genuine clipping-loud sound,
+            // so it must count as maximum level instead of being discarded.
             if (
               Number.isNaN(st.metering) ||
               st.metering <= -159 ||
-              (Platform.OS === 'android' && st.metering >= -0.1)
+              (Platform.OS === 'android' && inWarmup && st.metering >= -0.1)
             ) {
-              consecutiveHighCount = 0;
+              recentSamples = [];
               return;
             }
 
-            // Calibrated non-linear dBFS (-60..0) -> realistic ambient SPL (0..100 dB)
+            // dBFS (-60..0) -> approximate ambient SPL (0..100 dB). Exponents keep normal speech well
+            // below 60 dB while a shout/clap (~-7 to -6 dBFS) reaches the 85 dB trigger. Android reports
+            // peak amplitude (hotter than iOS average power), hence the steeper curve.
             const clamped = Math.max(-60, Math.min(0, st.metering));
             const normalized = (clamped + 60) / 60;
-            const exponent = Platform.OS === 'ios' ? 1.8 : 2.4;
-            const maxScale = Platform.OS === 'ios' ? 100 : 95;
-            const spl = Math.round(Math.pow(normalized, exponent) * maxScale);
+            const exponent = Platform.OS === 'ios' ? 1.3 : 1.6;
+            const spl = Math.round(Math.pow(normalized, exponent) * 100);
             setTelemetryData({ noiseDb: spl });
 
-            if (Date.now() - startedAt < METER_WARMUP_MS) {
-              consecutiveHighCount = 0;
+            if (inWarmup) {
+              recentSamples = [];
               return;
             }
 
             const thresh = useTelemetryStore.getState().noiseThresholdDb;
             const em = useEmergencyStore.getState();
 
-            if (spl >= thresh) {
-              consecutiveHighCount += 1;
-              if (
-                consecutiveHighCount >= SUSTAINED_SPIKE_SAMPLES &&
-                !em.isEmergencyActive &&
-                em.abortCountdownSec === null
-              ) {
-                consecutiveHighCount = 0;
-                em.startAbortCountdown(`LOUD_AUDIO_${spl}DB`, 10);
+            recentSamples = [...recentSamples.slice(-(WINDOW_SIZE - 1)), spl];
+            const hits = recentSamples.filter((v) => v >= thresh).length;
+            const shouldTrigger =
+              spl >= Math.max(thresh, IMMEDIATE_TRIGGER_DB) || hits >= HITS_REQUIRED;
+
+            if (shouldTrigger && !em.isEmergencyActive && em.abortCountdownSec === null) {
+              if (Date.now() < em.abortCooldownUntil) {
+                if (__DEV__) {
+                  console.log(
+                    `[AudioMeter] ${spl} dB trigger suppressed by abort cooldown (${Math.ceil(
+                      (em.abortCooldownUntil - Date.now()) / 1000
+                    )}s left)`
+                  );
+                }
+                return;
               }
-            } else {
-              consecutiveHighCount = 0;
+              recentSamples = [];
+              em.startAbortCountdown(`LOUD_AUDIO_${spl}DB`, 10);
             }
           } catch {
             /* ignore transient metering read error */

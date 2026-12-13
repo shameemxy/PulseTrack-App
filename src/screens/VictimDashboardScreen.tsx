@@ -256,6 +256,7 @@ export const VictimDashboardScreen: React.FC = () => {
     if (st === 'ok') return { text: 'DELIVERED', fg: t.emerald, bg: t.emeraldSoft };
     if (st === 'pending') return { text: 'SYNCING', fg: t.amber, bg: t.amberSoft };
     if (st === 'failed') return { text: 'FAILED', fg: t.crimson, bg: t.crimsonSoft };
+    if (st === 'broadcasting') return { text: 'BROADCASTING', fg: t.blue, bg: t.blueSoft };
     if (st === 'unavailable') return { text: 'UNAVAILABLE', fg: t.textMuted, bg: t.cardInner };
     return { text: 'STANDBY', fg: t.textMuted, bg: t.cardInner };
   };
@@ -397,7 +398,7 @@ export const VictimDashboardScreen: React.FC = () => {
             {
               label:
                 Platform.OS === 'android'
-                  ? 'BLE Mesh Broadcast (listen-only on this build)'
+                  ? 'BLE Distress Beacon (Android)'
                   : 'BLE Mesh Broadcast (Android only)',
               st: receiptBadge(delivery.ble),
             },

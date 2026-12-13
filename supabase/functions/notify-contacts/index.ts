@@ -123,10 +123,13 @@ Deno.serve(async (req) => {
 
     const { data: pub } = await supabase
       .from('incidents_public')
-      .select('id, user_id, status, victim_name, device_lost, contacts_notified_at')
+      .select('id, user_id, status, victim_name, device_lost, contacts_notified_at, source')
       .eq('id', incidentId)
       .maybeSingle();
     if (!pub) return json({ error: 'Incident not found' }, 404);
+    // Unverified mesh relay whose origin phone could not be identified: there are no contacts to tell.
+    if (!pub.user_id) return json({ ok: true, skipped: 'incident has no known owner (unverified mesh relay)' });
+    const isMeshRelay = pub.source === 'mesh_relay';
     const userId = pub.user_id as string;
 
     const record = async (row: {
@@ -263,6 +266,8 @@ Deno.serve(async (req) => {
           kind === 'initial'
             ? `PulseTrack SOS: ${victim} may be in danger${
                 pub.device_lost ? ' and their phone stopped responding during the safety countdown' : ''
+              }${
+                isMeshRelay ? ' (alert relayed over Bluetooth by a nearby phone; unverified, location may be approximate)' : ''
               }.${link ? ` Live location & updates: ${link}` : ''}`
             : `PulseTrack update: False alarm, I am safe. - ${victim}`;
 

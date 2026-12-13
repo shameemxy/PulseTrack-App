@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, Linking, AppState, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Linking, AppState, StyleSheet, Platform, PermissionsAndroid, type Permission } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -14,13 +14,15 @@ import {
   noticeTextStyle,
 } from '../../components/onboarding/OnboardingUI';
 import { useProfileStore } from '../../stores/useProfileStore';
+import { isNativeSmsAvailable } from '../../../modules/pulsetrack-sms';
+import { isBeaconAvailable } from '../../../modules/pulsetrack-ble-beacon';
 import { palette, MIN_TOUCH } from '../../theme/emergency';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Permissions'>;
 type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
 
-type PermKey = 'location' | 'microphone' | 'camera' | 'notifications';
+type PermKey = 'location' | 'microphone' | 'camera' | 'notifications' | 'sms' | 'bluetooth';
 
 interface PermState {
   granted: boolean;
@@ -33,8 +35,24 @@ const INITIAL: PermState = { granted: false, canAskAgain: true, unavailable: fal
 
 const UNAVAILABLE: PermState = { granted: false, canAskAgain: false, unavailable: true };
 
+/** Android runtime permissions behind the optional native modules. API < 31 needs no Bluetooth runtime grant. */
+function androidPermissions(key: 'sms' | 'bluetooth'): Permission[] {
+  if (key === 'sms') return [PermissionsAndroid.PERMISSIONS.SEND_SMS];
+  return typeof Platform.Version === 'number' && Platform.Version >= 31
+    ? [
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+      ]
+    : [];
+}
+
 async function readPermission(key: PermKey): Promise<PermState> {
   try {
+    if (key === 'sms' || key === 'bluetooth') {
+      const checks = await Promise.all(androidPermissions(key).map((p) => PermissionsAndroid.check(p)));
+      return { granted: checks.every(Boolean), canAskAgain: true, unavailable: false };
+    }
     if (key === 'location') {
       const r = await Location.getForegroundPermissionsAsync();
       return { granted: r.granted, canAskAgain: r.canAskAgain, unavailable: false };
@@ -56,6 +74,15 @@ async function readPermission(key: PermKey): Promise<PermState> {
 
 async function requestPermission(key: PermKey): Promise<PermState> {
   try {
+    if (key === 'sms' || key === 'bluetooth') {
+      const res = await PermissionsAndroid.requestMultiple(androidPermissions(key));
+      const values = Object.values(res);
+      return {
+        granted: values.every((v) => v === PermissionsAndroid.RESULTS.GRANTED),
+        canAskAgain: !values.some((v) => v === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN),
+        unavailable: false,
+      };
+    }
     if (key === 'location') {
       const r = await Location.requestForegroundPermissionsAsync();
       return { granted: r.granted, canAskAgain: r.canAskAgain, unavailable: false };
@@ -82,7 +109,22 @@ interface PermRow {
   why: string;
 }
 
-const ROWS: PermRow[] = [
+const ANDROID_ONLY_ROWS: PermRow[] = [
+  {
+    key: 'sms',
+    icon: 'message-text-outline',
+    title: 'Send SMS',
+    why: 'Texts your SOS to your emergency contacts when there is no internet. Carrier SMS rates may apply.',
+  },
+  {
+    key: 'bluetooth',
+    icon: 'bluetooth',
+    title: 'Nearby devices (Bluetooth)',
+    why: 'Broadcasts a distress beacon, and relays other people\'s beacons, when mobile networks are down.',
+  },
+];
+
+const BASE_ROWS: PermRow[] = [
   {
     key: 'location',
     icon: 'crosshairs-gps',
@@ -109,6 +151,13 @@ const ROWS: PermRow[] = [
   },
 ];
 
+const ROWS: PermRow[] = [
+  ...BASE_ROWS,
+  ...(Platform.OS === 'android'
+    ? ANDROID_ONLY_ROWS.filter((r) => (r.key === 'sms' ? isNativeSmsAvailable() : isBeaconAvailable()))
+    : []),
+];
+
 export const PermissionsScreen: React.FC = () => {
   const navigation = useNavigation<Nav>();
   const completeOnboarding = useProfileStore((s) => s.completeOnboarding);
@@ -118,16 +167,20 @@ export const PermissionsScreen: React.FC = () => {
     microphone: INITIAL,
     camera: INITIAL,
     notifications: INITIAL,
+    sms: INITIAL,
+    bluetooth: INITIAL,
   });
 
   const refreshAll = useCallback(async () => {
-    const [location, microphone, camera, notifications] = await Promise.all([
+    const [location, microphone, camera, notifications, sms, bluetooth] = await Promise.all([
       readPermission('location'),
       readPermission('microphone'),
       readPermission('camera'),
       readPermission('notifications'),
+      Platform.OS === 'android' ? readPermission('sms') : Promise.resolve(INITIAL),
+      Platform.OS === 'android' ? readPermission('bluetooth') : Promise.resolve(INITIAL),
     ]);
-    setPerms({ location, microphone, camera, notifications });
+    setPerms({ location, microphone, camera, notifications, sms, bluetooth });
   }, []);
 
   useEffect(() => {
@@ -188,7 +241,7 @@ export const PermissionsScreen: React.FC = () => {
       ) : null}
 
       <Text style={styles.footnote}>
-        Background location and Bluetooth are requested later, when you enable a feature that needs them.
+        Background location is requested later, when you enable a feature that needs it.
       </Text>
     </OnboardingShell>
   );

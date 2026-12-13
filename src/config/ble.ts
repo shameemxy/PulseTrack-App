@@ -7,11 +7,9 @@
  *
  * Do not change these values after devices are deployed: peers match on them.
  *
- * Platform boundary (declared, not hidden): react-native-ble-plx implements the
- * central (scanning/connecting) role only. Advertising this service from a
- * phone needs a separate peripheral-capable native module in a custom build;
- * that choice is made in Phase 2. Until then advertising is reported as
- * "unavailable", never as success.
+ * Roles: the distress beacon is advertised by the local native module modules/pulsetrack-ble-beacon
+ * (manufacturer data, company id 0xFFFF, see services/blePacket.ts). react-native-ble-plx is the scanner only.
+ * This service UUID is kept for the legacy service-data path and for group-mode peers.
  */
 export const PULSETRACK_BLE_SERVICE_UUID = '80E47C9C-99FF-404E-B689-99C6D3219139';
 

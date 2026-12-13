@@ -43,7 +43,9 @@ export type DeliveryChannelState =
   | 'pending'
   | 'ok'
   | 'failed'
-  | 'unavailable';
+  | 'unavailable'
+  /** BLE only: the radio is advertising. Nobody has acknowledged it. */
+  | 'broadcasting';
 
 /** A queued/offline media upload as shown in the evidence list. */
 export type ClipUploadStatus = 'uploading' | 'uploaded' | 'queued' | 'failed';

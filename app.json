@@ -51,7 +51,6 @@
         "android.permission.POST_NOTIFICATIONS"
       ],
       "blockedPermissions": [
-        "android.permission.SEND_SMS",
         "android.permission.ACCESS_BACKGROUND_LOCATION"
       ]
     },
@@ -88,7 +87,9 @@
           "microphonePermission": "PulseTrack records a short voice clip during an emergency and measures ambient sound to detect a structural collapse."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "./modules/pulsetrack-sms/app.plugin.js",
+      "./modules/pulsetrack-ble-beacon/app.plugin.js"
     ],
     "extra": {
       "eas": {

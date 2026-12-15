@@ -7,7 +7,7 @@ import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { geocodeDestination, fetchRoadRoute } from '../../services/routing';
 import { routeWatchdog, type WatchdogStatus } from '../../services/routeWatchdog';
 import { destinationPoint } from '../../services/routeGeometry';
-import { getDesignTokens } from '../../theme/design';
+import { getDesignTokens, ON_FILL } from '../../theme/design';
 import type { LatLngPoint } from '../../types';
 
 const SIM_DRIFT_M = 400;
@@ -15,7 +15,7 @@ const DEMO_ROUTE_LENGTH_M = 2000;
 /** Fallback start (Mangalore) when no GPS fix exists yet, e.g. indoors on first launch. */
 const FALLBACK_START: LatLngPoint = { latitude: 12.9141, longitude: 74.856 };
 
-export const RouteWatchdogCard: React.FC = () => {
+export const RouteWatchdogCard: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const theme = useAppStore((s) => s.theme);
   const watchdog = useAppStore((s) => s.watchdog);
   const setWatchdog = useAppStore((s) => s.setWatchdog);
@@ -108,32 +108,17 @@ export const RouteWatchdogCard: React.FC = () => {
           : 'Off'
       }
       icon="map-marker-path"
+      embedded={embedded}
       right={
         <Switch
           value={watchdog.enabled}
           onValueChange={handleToggle}
           trackColor={{ false: t.switchOff, true: t.switchOn }}
-          thumbColor="#FFFFFF"
+          thumbColor={ON_FILL}
+          accessibilityLabel="Route Watchdog"
         />
       }
     >
-      <View style={[styles.segWrap, { backgroundColor: t.cardInner }]}>
-        {(['solo', 'group'] as const).map((m) => {
-          const active = watchdog.subMode === m;
-          return (
-            <Pressable
-              key={m}
-              onPress={() => setWatchdog({ subMode: m })}
-              style={[styles.segBtn, active && { backgroundColor: t.primaryBg }]}
-            >
-              <Text style={[styles.segText, { color: active ? t.primaryText : t.textSecondary }]}>
-                {m === 'solo' ? 'Solo Travel' : 'Group Travel'}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
       <View style={styles.inputRow}>
         <TextInput
           value={destInput}
@@ -158,8 +143,8 @@ export const RouteWatchdogCard: React.FC = () => {
         <>
           <Pressable onPress={handleSimulateDrift} style={[styles.simBtn, { backgroundColor: t.amberSoft }]}>
             <MaterialCommunityIcons name="alert-decagram-outline" size={16} color={t.amber} />
-            <Text style={[styles.simText, { color: t.amber }]}>
-              Simulate {SIM_DRIFT_M} m Off-Route Drift (15s Check-In)
+            <Text style={[styles.simText, { color: t.amber }]} numberOfLines={1}>
+              Dev: simulate {SIM_DRIFT_M} m drift
             </Text>
           </Pressable>
           {wd.simulatedTrail.length > 0 ? (
@@ -174,17 +159,14 @@ export const RouteWatchdogCard: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  segWrap: { flexDirection: 'row', borderRadius: 16, padding: 4, gap: 4 },
-  segBtn: { flex: 1, minHeight: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  segText: { fontSize: 13, fontWeight: '700' },
   inputRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   input: { flex: 1, minHeight: 44, borderRadius: 14, paddingHorizontal: 14, fontSize: 14 },
   goBtn: { minWidth: 64, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  goText: { fontSize: 14, fontWeight: '700' },
-  note: { fontSize: 12, lineHeight: 17, marginTop: 10 },
+  goText: { fontSize: 14, fontWeight: '600' },
+  note: { fontSize: 12, fontWeight: '400', lineHeight: 17, marginTop: 10 },
   simBtn: {
     marginTop: 12,
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -192,6 +174,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
   },
-  simText: { fontSize: 12, fontWeight: '700' },
-  simClear: { alignSelf: 'center', paddingVertical: 8 },
+  simText: { fontSize: 12, fontWeight: '600' },
+  simClear: { alignSelf: 'center', minHeight: 44, justifyContent: 'center' },
 });

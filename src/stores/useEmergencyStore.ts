@@ -17,7 +17,7 @@ import type {
 import { useAppStore } from './useAppStore';
 import { snapshotPeaks, resetPeaks, type PeakSnapshot } from '../services/peakTracker';
 
-const IDLE_DELIVERY: DeliveryState = { cloud: 'idle', sms: 'idle', ble: 'idle' };
+const IDLE_DELIVERY: DeliveryState = { cloud: 'idle', sms: 'idle' };
 const ABORT_COOLDOWN_MS = 15_000;
 
 export interface ActiveRouteContext {
@@ -265,7 +265,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
       responderAcknowledgedAt: null,
       responderRescuedAt: null,
       timeline: initialEvents,
-      delivery: { cloud: 'pending', sms: 'idle', ble: 'idle' },
+      delivery: { cloud: 'pending', sms: 'idle' },
     });
     return incidentId;
   },

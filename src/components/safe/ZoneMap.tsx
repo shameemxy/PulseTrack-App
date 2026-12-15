@@ -4,7 +4,6 @@ import MapView, { Marker, Polyline, Circle, PROVIDER_DEFAULT } from 'react-nativ
 import Constants from 'expo-constants';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { OsmLeafletMap, type OsmMapData } from './OsmLeafletMap';
-import { useMeshStore } from '../../stores/useMeshStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
 import { getDesignTokens, cardShadow, tabular } from '../../theme/design';
@@ -16,8 +15,9 @@ interface ZoneMapProps {
   deviatedRoute?: LatLngPoint[];
   /** Point injected by the "Simulate Off-Route Drift" demo; drawn distinctly from real GPS. */
   simulatedPoint?: LatLngPoint | null;
-  rallyPoint?: (LatLngPoint & { label: string }) | null;
   showNearbyPins?: boolean;
+  /** Small top-left overlay (e.g. "12 nearby pins"). */
+  cornerBadge?: string | null;
 }
 
 /** Android has no keyless native provider: without a Google Maps key the OSM/Leaflet WebView renders instead. */
@@ -29,14 +29,13 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
   plannedRoute = [],
   deviatedRoute = [],
   simulatedPoint = null,
-  rallyPoint = null,
   showNearbyPins = true,
+  cornerBadge = null,
 }) => {
   const [recenterKey, setRecenterKey] = useState(0);
   const mapRef = useRef<MapView>(null);
   const theme = useAppStore((s) => s.theme);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
-  const discoveredTrappedNodes = useMeshStore((s) => s.discoveredTrappedNodes);
   const myCoords = useEmergencyStore((s) => s.coordinates);
   const hasLocationFix = useEmergencyStore((s) => s.hasLocationFix);
   const nearbyPins = useEmergencyStore((s) => s.nearbyPins);
@@ -64,7 +63,6 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
       plannedRoute,
       deviatedRoute,
       simulatedPoint,
-      rally: rallyPoint,
       pins: [
         ...(showNearbyPins
           ? nearbyPins.map((pin) => ({
@@ -75,13 +73,6 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
               color: pin.status === 'active' ? '#DC2626' : '#D97706',
             }))
           : []),
-        ...Object.values(discoveredTrappedNodes).map((node) => ({
-          id: node.nodeId,
-          latitude: node.latitude,
-          longitude: node.longitude,
-          label: `${node.victimName} · BLE Mesh · ${node.batteryPct}%`,
-          color: '#DC2626',
-        })),
       ],
       dark: t.isDark,
     }),
@@ -92,10 +83,8 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
       plannedRoute,
       deviatedRoute,
       simulatedPoint,
-      rallyPoint,
       showNearbyPins,
       nearbyPins,
-      discoveredTrappedNodes,
       t.isDark,
     ]
   );
@@ -189,13 +178,6 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
         ) : null}
 
         {/* Group Rally Point */}
-        {rallyPoint ? (
-          <Marker
-            coordinate={{ latitude: rallyPoint.latitude, longitude: rallyPoint.longitude }}
-            title={`Rally: ${rallyPoint.label}`}
-            pinColor="#059669"
-          />
-        ) : null}
 
         {/* Nearby PulseTrack Users / Incidents from Cloud (works on iOS & Android) */}
         {showNearbyPins &&
@@ -208,17 +190,6 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
               pinColor={pin.status === 'active' ? '#DC2626' : '#D97706'}
             />
           ))}
-
-        {/* Android BLE Offline Trapped Nodes */}
-        {Object.values(discoveredTrappedNodes).map((node) => (
-          <Marker
-            key={node.nodeId}
-            coordinate={{ latitude: node.latitude, longitude: node.longitude }}
-            title={node.victimName}
-            description={`BLE Mesh · Battery ${node.batteryPct}%`}
-            pinColor="#DC2626"
-          />
-        ))}
       </MapView>
       )}
 
@@ -228,6 +199,15 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({
       >
         <MaterialCommunityIcons name="crosshairs-gps" size={16} color={t.textPrimary} />
       </Pressable>
+
+      {cornerBadge ? (
+        <View style={[styles.cornerBadge, { backgroundColor: t.card }]}>
+          <MaterialCommunityIcons name="account-multiple-outline" size={13} color={t.blue} />
+          <Text style={[styles.cornerText, tabular, { color: t.textPrimary }]} numberOfLines={1}>
+            {cornerBadge}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={[styles.coordChip, { backgroundColor: t.card }]}>
         <Text style={[styles.coordText, tabular, { color: t.textPrimary }]}>
@@ -271,4 +251,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   coordText: { fontSize: 11, fontWeight: '600' },
+  cornerBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  cornerText: { fontSize: 11, fontWeight: '700' },
 });

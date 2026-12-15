@@ -1,6 +1,6 @@
-export type FailSafeTier = 'tier1_internet' | 'tier2_sms' | 'tier3_ble' | 'idle';
+export type FailSafeTier = 'tier1_internet' | 'tier2_sms' | 'idle';
 
-export type UserProfileMode = 'default' | 'travel_solo' | 'travel_multiple' | 'disaster';
+export type UserProfileMode = 'default' | 'travel_solo' | 'disaster';
 
 export type AppThemeMode = 'light' | 'dark' | 'oled';
 
@@ -43,9 +43,7 @@ export type DeliveryChannelState =
   | 'pending'
   | 'ok'
   | 'failed'
-  | 'unavailable'
-  /** BLE only: the radio is advertising. Nobody has acknowledged it. */
-  | 'broadcasting';
+  | 'unavailable';
 
 /** A queued/offline media upload as shown in the evidence list. */
 export type ClipUploadStatus = 'uploading' | 'uploaded' | 'queued' | 'failed';
@@ -53,7 +51,6 @@ export type ClipUploadStatus = 'uploading' | 'uploaded' | 'queued' | 'failed';
 export interface DeliveryState {
   cloud: DeliveryChannelState;
   sms: DeliveryChannelState;
-  ble: DeliveryChannelState;
 }
 
 export interface GeoCoordinates {
@@ -170,17 +167,6 @@ export interface IncidentMedia {
   created_at: string;
 }
 
-export interface TrappedNodePayload {
-  nodeId: string;
-  victimName: string;
-  latitude: number;
-  longitude: number;
-  batteryPct: number;
-  timestamp: number;
-  rssi?: number;
-  hops: number;
-}
-
 export interface ZonePolygon {
   id: string;
   type: 'danger' | 'safe';
@@ -190,15 +176,38 @@ export interface ZonePolygon {
   radiusMeters?: number;
 }
 
+export type SurvivalCategory =
+  | 'trauma'
+  | 'medical'
+  | 'bites'
+  | 'earthquake'
+  | 'flood'
+  | 'fire'
+  | 'collapse'
+  | 'weather'
+  | 'hostile'
+  | 'safety'
+  | 'general';
+
 export interface SurvivalProtocol {
   id: string;
-  category: 'earthquake' | 'flood' | 'fire' | 'collapse' | 'medical' | 'hostile' | 'general';
+  category: SurvivalCategory;
   title: string;
   summary: string;
   criticalSteps: string[];
   dos: string[];
   donts: string[];
   tags: string[];
+  /** English variants people actually type ("dog bit", "fits", "blood"). */
+  synonyms: string[];
+  /** Hindi / Kannada terms in Latin transliteration and native script. */
+  hindiKannadaTerms: string[];
+  /** Public guidance the protocol is condensed from (NDMA, WHO, IFRC, AHA, MoHFW...). */
+  source: string;
+  /** YYYY-MM the entry was last reviewed. */
+  verified: string;
+  /** Best Indian helpline to call for this situation (tel: number). */
+  helpline: string;
 }
 
 export type TimelineEventSource = 'sensor' | 'user' | 'cloud' | 'media' | 'responder' | 'fallback';

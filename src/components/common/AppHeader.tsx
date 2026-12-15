@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, Share, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Share, Alert, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -7,17 +7,28 @@ import { useAppStore } from '../../stores/useAppStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useTelemetryStore } from '../../stores/useTelemetryStore';
 import { audioSirenService } from '../../services/audioSiren';
-import { getDesignTokens, pillShadow, tabular } from '../../theme/design';
+import {
+  useLiveShareStore,
+  startLiveShare,
+  stopLiveShare,
+  composeShareMessage,
+} from '../../services/liveShareService';
+import { getDesignTokens, pillShadow, tabular, MIN_TOUCH } from '../../theme/design';
 import { tr } from '../../i18n/translations';
 import { HamburgerMenuModal } from './HamburgerMenuModal';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 
 interface AppHeaderProps {
   title?: string;
+  /** Shows the back chevron; hidden automatically when this screen is the stack root. */
   showBack?: boolean;
   showActionPills?: boolean;
 }
 
+/**
+ * Pre-Phase-5 header (UI_ARCHITECTURE.md 4A): one clean row (logo + title left, wifi · battery · menu right) and
+ * two symmetrical pills underneath (Share Tracking · Stealth). bff5315 colours and layout.
+ */
 export const AppHeader: React.FC<AppHeaderProps> = ({
   title,
   showBack = false,
@@ -30,12 +41,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const batteryLevel = useTelemetryStore((s) => s.batteryLevel);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
   const setStealthMode = useEmergencyStore((s) => s.setStealthMode);
-  const familyLink = useEmergencyStore((s) => s.familyLink);
-  const coordinates = useEmergencyStore((s) => s.coordinates);
-  const hasLocationFix = useEmergencyStore((s) => s.hasLocationFix);
+  const liveShare = useLiveShareStore((s) => s.share);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const sharing = liveShare !== null;
   const t = getDesignTokens(theme, isStealthMode);
+  const canGoBack = showBack && navigation.canGoBack();
 
   const handleToggleStealth = () => {
     const next = !isStealthMode;
@@ -43,17 +55,50 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     setStealthMode(next);
   };
 
-  const handleShareTracking = async () => {
-    const locUrl = hasLocationFix
-      ? `https://maps.google.com/?q=${coordinates.latitude},${coordinates.longitude}`
-      : 'Acquiring GPS';
-    const msg = familyLink
-      ? `PulseTrack Live Safety Tracking: ${familyLink}`
-      : `PulseTrack Live Location: ${locUrl}`;
+  const openShareSheet = async (message: string) => {
     try {
-      await Share.share({ message: msg });
+      await Share.share({ message });
     } catch {
       /* cancelled */
+    }
+  };
+
+  const handleShareTracking = async () => {
+    if (shareBusy) return;
+    if (liveShare) {
+      Alert.alert('Live tracking is on', 'Your location, battery and network are shared with anyone who has the link.', [
+        { text: 'Share Link Again', onPress: () => void openShareSheet(composeShareMessage(liveShare)) },
+        {
+          text: 'Stop Sharing',
+          style: 'destructive',
+          onPress: () => {
+            setShareBusy(true);
+            void stopLiveShare()
+              .then((ok) => {
+                if (!ok) {
+                  Alert.alert(
+                    'Stopped on this phone',
+                    'Updates have stopped. The server could not be reached to end the link right now, so PulseTrack will end it as soon as you are back online.'
+                  );
+                }
+              })
+              .finally(() => setShareBusy(false));
+          },
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
+    setShareBusy(true);
+    try {
+      const res = await startLiveShare();
+      if (!res.ok) {
+        Alert.alert(res.reason === 'offline' ? 'You are offline' : 'Live tracking unavailable', res.message);
+        return;
+      }
+      await openShareSheet(res.message);
+    } finally {
+      setShareBusy(false);
     }
   };
 
@@ -74,9 +119,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     <View style={styles.wrap}>
       <View style={styles.topRow}>
         <View style={styles.leftRow}>
-          {showBack ? (
+          {canGoBack ? (
             <Pressable
               onPress={() => navigation.goBack()}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              hitSlop={6}
               style={[styles.backBtn, { backgroundColor: t.card }, pillShadow(t.isDark)]}
             >
               <MaterialCommunityIcons name="chevron-left" size={22} color={t.textPrimary} />
@@ -92,7 +140,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </View>
 
         <View style={styles.rightRow}>
-          <MaterialCommunityIcons name={wifiIcon} size={17} color={wifiColor} />
+          <MaterialCommunityIcons
+            name={wifiIcon}
+            size={17}
+            color={wifiColor}
+            accessibilityLabel={`Network ${networkQuality}`}
+          />
           {batteryLevel !== null ? (
             <Text style={[styles.battText, tabular, { color: t.textSecondary }]}>
               {batteryLevel}%
@@ -100,7 +153,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           ) : null}
           <Pressable
             onPress={() => setMenuOpen(true)}
+            accessibilityRole="button"
             accessibilityLabel="Open settings menu"
+            hitSlop={8}
             style={styles.menuBtn}
           >
             <MaterialCommunityIcons name="menu" size={24} color={t.textPrimary} />
@@ -112,21 +167,28 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <View style={styles.pillRow}>
           <Pressable
             onPress={() => void handleShareTracking()}
+            accessibilityRole="button"
             style={({ pressed }) => [
               styles.pillBtn,
-              { backgroundColor: t.card },
+              { backgroundColor: sharing ? t.emeraldSoft : t.card },
               pillShadow(t.isDark),
-              pressed && { opacity: 0.8 },
+              (pressed || shareBusy) && { opacity: 0.8 },
             ]}
           >
-            <MaterialCommunityIcons name="share-variant-outline" size={16} color={t.textPrimary} />
-            <Text style={[styles.pillText, { color: t.textPrimary }]}>
-              {tr(language, 'shareTracking')}
+            <MaterialCommunityIcons
+              name={sharing ? 'broadcast' : 'share-variant-outline'}
+              size={16}
+              color={sharing ? t.emerald : t.textPrimary}
+            />
+            <Text style={[styles.pillText, { color: sharing ? t.emerald : t.textPrimary }]}>
+              {sharing ? tr(language, 'sharingOn') : tr(language, 'shareTracking')}
             </Text>
           </Pressable>
 
           <Pressable
             onPress={handleToggleStealth}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: isStealthMode }}
             style={({ pressed }) => [
               styles.pillBtn,
               { backgroundColor: isStealthMode ? t.emeraldSoft : t.card },
@@ -139,12 +201,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               size={16}
               color={isStealthMode ? t.emerald : t.textPrimary}
             />
-            <Text
-              style={[
-                styles.pillText,
-                { color: isStealthMode ? t.emerald : t.textPrimary },
-              ]}
-            >
+            <Text style={[styles.pillText, { color: isStealthMode ? t.emerald : t.textPrimary }]}>
               {isStealthMode ? tr(language, 'stealthOn') : tr(language, 'stealthOff')}
             </Text>
           </Pressable>
@@ -184,14 +241,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+  title: { fontSize: 18, fontWeight: '600' },
   rightRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  battText: { fontSize: 12, fontWeight: '600' },
+  battText: { fontSize: 12, fontWeight: '500' },
   menuBtn: { padding: 4 },
   pillRow: { flexDirection: 'row', gap: 10 },
   pillBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: MIN_TOUCH,
     borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',

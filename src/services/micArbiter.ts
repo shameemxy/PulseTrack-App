@@ -1,5 +1,5 @@
 /**
- * Single-owner arbiter for the microphone. The passive audio level meter (TelemetryStrip) and the SOS
+ * Single-owner arbiter for the microphone. The passive audio level meter (audioMonitor) and the SOS
  * voice recorder (MediaStateMachine) both need an Android AudioRecord / iOS input; opening a second one while
  * the first is still releasing makes the SOS clip fail with "Could not start voice recording".
  *

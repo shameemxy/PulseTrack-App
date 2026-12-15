@@ -32,9 +32,9 @@ export const useTelemetryStore = create<TelemetryState>((set, get) => ({
   currentNoiseDb: 0,
   motionHistory: Array(24).fill(0),
   audioHistory: Array(24).fill(0),
-  impactThresholdMs2: 15, // Matches PulseTrackWeb default (15 m/s²)
+  impactThresholdMs2: 25, // fall / crash pattern detector (impactDetector.ts) needs more than a bump
   impactThresholdG: 3.0,
-  noiseThresholdDb: 85, // Matches PulseTrackWeb default (85 dB)
+  noiseThresholdDb: 80, // 1.5 s sustained gate (audioGate.ts); a clap or tap can no longer reach it
   isThresholdLocked: true,
   batteryLevel: null,
   isImpactTriggered: false,
@@ -76,7 +76,7 @@ export const useTelemetryStore = create<TelemetryState>((set, get) => ({
 
   setImpactThresholdMs2: (val) => {
     if (get().isThresholdLocked) return;
-    const clamped = Math.max(5, Math.min(45, Math.round(val)));
+    const clamped = Math.max(15, Math.min(60, Math.round(val)));
     set({
       impactThresholdMs2: clamped,
       impactThresholdG: Number((1 + clamped / 9.81).toFixed(1)),

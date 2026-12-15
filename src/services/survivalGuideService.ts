@@ -1,33 +1,61 @@
-import Fuse from 'fuse.js';
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import protocolsData from '../data/survivalProtocols.json';
+import synonymsData from '../data/survivalSynonyms.json';
 import { isBackendConfigured } from '../config/env';
 import { useAppStore } from '../stores/useAppStore';
 import { supabase, ensureSession } from './supabase';
+import { createSurvivalSearch, type SurvivalSearchResult, type SynonymConfig } from './survivalSearch';
 import type { SurvivalProtocol } from '../types';
 
 const typedProtocols = protocolsData as SurvivalProtocol[];
+const searcher = createSurvivalSearch(typedProtocols, synonymsData as SynonymConfig);
 
-const fuseIndex = new Fuse(typedProtocols, {
-  includeScore: true,
-  threshold: 0.38,
-  keys: [
-    { name: 'title', weight: 0.4 },
-    { name: 'tags', weight: 0.3 },
-    { name: 'summary', weight: 0.2 },
-    { name: 'criticalSteps', weight: 0.1 },
-  ],
-});
+export interface RagTurn {
+  role: 'user' | 'model';
+  text: string;
+}
 
 export interface RagAnswer {
+  /** online_ai: Gemini answered. offline_corpus: offline protocol shown (no backend, or AI failed). */
   mode: 'online_ai' | 'offline_corpus';
+  /** For online answers: grounded in retrieved protocols, or general first-aid guidance. */
+  sourceType: 'protocol' | 'general' | null;
   answer: string;
+  steps: string[];
+  /** Helpline to call now (e.g. "108"), or null. */
+  callNow: string | null;
+  groundedProtocolIds: string[];
   matchedProtocols: SurvivalProtocol[];
+  /** Why the AI could not answer (e.g. "Gemini HTTP 404", "blocked: SAFETY"), shown honestly in the UI. */
+  aiError: string | null;
+}
+
+const PHONE_RE = /^(?:\d{3,6}|1800\d{6,7})$/;
+
+async function readFunctionError(error: unknown): Promise<string> {
+  if (error instanceof FunctionsHttpError) {
+    const res = error.context as Response | undefined;
+    try {
+      const body = (await res?.json()) as { error?: string; reason?: string } | undefined;
+      const main = body?.error ?? `HTTP ${res?.status ?? '?'}`;
+      return body?.reason && main === 'blocked' ? `blocked: ${body.reason}` : main;
+    } catch {
+      return `HTTP ${res?.status ?? '?'}`;
+    }
+  }
+  if (error instanceof Error) return error.message.slice(0, 120);
+  return 'unknown error';
 }
 
 export class SurvivalGuideService {
+  public static readonly protocols = typedProtocols;
+
+  public static searchDetailed(query: string): SurvivalSearchResult {
+    return searcher.search(query);
+  }
+
   public static search(query: string): SurvivalProtocol[] {
-    if (!query || query.trim().length === 0) return typedProtocols;
-    return fuseIndex.search(query.trim()).map((r) => r.item);
+    return searcher.search(query).protocols;
   }
 
   public static getByCategory(category: string): SurvivalProtocol[] {
@@ -35,16 +63,11 @@ export class SurvivalGuideService {
     return typedProtocols.filter((p) => p.category === category);
   }
 
-  public static async askHybridAssistant(query: string): Promise<RagAnswer> {
-    const topMatches = this.search(query).slice(0, 3);
-    const language = useAppStore.getState().language;
+  public static async askHybridAssistant(query: string, history: RagTurn[] = []): Promise<RagAnswer> {
+    const topMatches = this.search(query).slice(0, 4);
 
     if (!isBackendConfigured) {
-      return {
-        mode: 'offline_corpus',
-        answer: this.formatOfflineFallback(topMatches),
-        matchedProtocols: topMatches,
-      };
+      return this.offline(topMatches, 'backend not configured');
     }
 
     try {
@@ -53,41 +76,69 @@ export class SurvivalGuideService {
       const { data, error } = await supabase.functions.invoke('survival-rag', {
         body: {
           query,
-          language,
+          language: useAppStore.getState().language,
+          history: history.slice(-4),
           contextProtocols: topMatches.map((p) => ({
+            id: p.id,
             title: p.title,
             summary: p.summary,
             criticalSteps: p.criticalSteps,
             donts: p.donts,
+            helpline: p.helpline,
+            source: p.source,
           })),
         },
       });
 
-      const aiText = (data as { answer?: string } | null)?.answer;
-      if (!error && aiText && aiText.trim().length > 0) {
-        return {
-          mode: 'online_ai',
-          answer: aiText.trim(),
-          matchedProtocols: topMatches,
-        };
+      if (error) {
+        const reason = await readFunctionError(error);
+        console.warn('[SurvivalGuide] survival-rag failed:', reason);
+        return this.offline(topMatches, reason);
       }
-    } catch {
-      /* fall through to offline corpus */
-    }
 
-    return {
-      mode: 'offline_corpus',
-      answer: this.formatOfflineFallback(topMatches),
-      matchedProtocols: topMatches,
-    };
+      const res = data as {
+        answer?: string;
+        steps?: string[];
+        call_now?: string | null;
+        grounded_protocol_ids?: string[];
+        source_type?: 'protocol' | 'general';
+      } | null;
+      const answer = res?.answer?.trim() ?? '';
+      const steps = Array.isArray(res?.steps) ? res!.steps.filter((s) => typeof s === 'string' && s.trim()) : [];
+      if (!answer && steps.length === 0) {
+        return this.offline(topMatches, 'empty AI response');
+      }
+      const callNow = res?.call_now && PHONE_RE.test(res.call_now.replace(/\D/g, '')) ? res.call_now.replace(/\D/g, '') : null;
+      return {
+        mode: 'online_ai',
+        sourceType: res?.source_type === 'protocol' ? 'protocol' : 'general',
+        answer,
+        steps,
+        callNow,
+        groundedProtocolIds: res?.grounded_protocol_ids ?? [],
+        matchedProtocols: topMatches,
+        aiError: null,
+      };
+    } catch (err) {
+      const reason = await readFunctionError(err);
+      console.warn('[SurvivalGuide] survival-rag unreachable:', reason);
+      return this.offline(topMatches, reason);
+    }
   }
 
-  private static formatOfflineFallback(matches: SurvivalProtocol[]): string {
-    if (matches.length === 0) {
-      return 'No exact offline protocol matched your query. Call 112 or 108 immediately if someone is in danger, or browse the categories below.';
-    }
+  private static offline(matches: SurvivalProtocol[], aiError: string): RagAnswer {
     const primary = matches[0];
-    const steps = primary.criticalSteps.map((s, i) => `${i + 1}. ${s}`).join('\n');
-    return `Offline Protocol — ${primary.title}:\n\n${steps}`;
+    return {
+      mode: 'offline_corpus',
+      sourceType: null,
+      answer: primary
+        ? `Offline protocol: ${primary.title}`
+        : 'Call 112 or 108 immediately if someone is in danger.',
+      steps: primary ? primary.criticalSteps : [],
+      callNow: primary?.helpline ?? '112',
+      groundedProtocolIds: primary ? [primary.id] : [],
+      matchedProtocols: matches,
+      aiError,
+    };
   }
 }

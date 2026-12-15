@@ -7,7 +7,6 @@ import {
   createNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ModeHubScreen } from '../screens/ModeHubScreen';
 import { ProtectionScreen } from '../screens/ProtectionScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { VictimDashboardScreen } from '../screens/VictimDashboardScreen';
@@ -22,7 +21,7 @@ import { AbortCountdownModal } from '../components/emergency/AbortCountdownModal
 import { useAppStore } from '../stores/useAppStore';
 import { useProfileStore } from '../stores/useProfileStore';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
-import { getDesignTokens } from '../theme/design';
+import { getDesignTokens, OLED_TOKENS } from '../theme/design';
 
 export type RootStackParamList = {
   Briefing: undefined;
@@ -95,17 +94,18 @@ export const RootNavigator: React.FC = () => {
       <NavigationContainer ref={navRef} theme={navTheme}>
         {onboardingCompleted ? (
           <Stack.Navigator
-            initialRouteName="ModeHub"
+            initialRouteName="Protection"
             screenOptions={{
               headerShown: false,
               animation: 'slide_from_right',
               contentStyle: { backgroundColor: tokens.bg },
             }}
           >
-            <Stack.Screen name="ModeHub" component={ModeHubScreen} />
-            <Stack.Screen name="Home" component={ModeHubScreen} />
             <Stack.Screen name="Protection" component={ProtectionScreen} />
-            {/* Legacy route aliases: every old navigate('DefaultMode' | 'TravelMode' | 'DisasterMode') lands here. */}
+            {/* Legacy route aliases: every old navigate('ModeHub' | 'Home' | 'DefaultMode' | 'TravelMode' |
+                'DisasterMode') lands on the Protection landing screen. */}
+            <Stack.Screen name="ModeHub" component={ProtectionScreen} />
+            <Stack.Screen name="Home" component={ProtectionScreen} />
             <Stack.Screen name="DefaultMode" component={ProtectionScreen} />
             <Stack.Screen name="TravelMode" component={ProtectionScreen} />
             <Stack.Screen name="DisasterMode" component={ProtectionScreen} />
@@ -161,13 +161,14 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: '#000000',
+    backgroundColor: OLED_TOKENS.bg,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 9999,
   },
   stealthHint: {
-    color: 'rgba(255,255,255,0.12)',
+    color: OLED_TOKENS.textMuted,
+    opacity: 0.15,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1.5,

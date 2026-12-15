@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Pressable, Modal, Vibration, AppState, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Modal, AppState, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
@@ -25,7 +25,6 @@ export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDisp
   const t = getDesignTokens(theme, isStealthMode);
 
   const dispatchedRef = useRef(false);
-  const lastVibratedRef = useRef<number | null>(null);
   const counting = sec !== null;
 
   // The countdown is derived from a wall-clock deadline, so it can't stall or drift when JS timers are
@@ -33,7 +32,6 @@ export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDisp
   useEffect(() => {
     if (!counting) {
       dispatchedRef.current = false;
-      lastVibratedRef.current = null;
       return;
     }
     const interval = setInterval(() => {
@@ -59,11 +57,6 @@ export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDisp
       if (!isStealthMode) audioSirenService.scheduleSirenAfterAutoClip();
       onDispatched();
       return;
-    }
-
-    if (!isStealthMode && lastVibratedRef.current !== sec) {
-      lastVibratedRef.current = sec;
-      Vibration.vibrate(250);
     }
   }, [sec, reason, isStealthMode, completeAbortCountdown, onDispatched]);
 

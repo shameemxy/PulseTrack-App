@@ -63,12 +63,6 @@ export const BriefingScreen: React.FC = () => {
         body="Without internet, a compact SMS goes to emergency dispatch and your contacts. Android sends it silently in the background. On iPhone, iOS requires you to press Send in a pre-filled message; an app cannot send it for you."
       />
       <InfoRow
-        icon="bluetooth-connect"
-        accent={palette.cyan}
-        title="3. Bluetooth mesh"
-        body="Nearby PulseTrack phones can pick up a beacon. Scanning works on a native build. Broadcasting needs extra native support and is reported as unavailable until it is present, never as success. Expo Go on iPhone has no Bluetooth mesh."
-      />
-      <InfoRow
         icon="cellphone-lock"
         accent={palette.textSecondary}
         title="Background limits"

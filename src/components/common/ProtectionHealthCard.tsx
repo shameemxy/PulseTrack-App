@@ -8,7 +8,8 @@ import { isBackendConfigured, env } from '../../config/env';
 import { useAppStore } from '../../stores/useAppStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useTelemetryStore } from '../../stores/useTelemetryStore';
-import { getDesignTokens, cardShadow, tabular } from '../../theme/design';
+import { useAudioMonitorState } from '../../services/audioMonitor';
+import { getDesignTokens, tabular, MIN_TOUCH, TYPE } from '../../theme/design';
 
 type CheckStatus = 'ok' | 'warn' | 'error' | 'checking';
 
@@ -19,6 +20,11 @@ interface HealthItem {
   status: CheckStatus;
 }
 
+/**
+ * Protection health diagnostics, rendered as one expandable row INSIDE the Protection hero card
+ * (ProtectionArmedCard). It has no surface of its own, so the screen never shows two stacked shield cards.
+ * Colours are the bff5315 semantics: emerald ok, amber warn, crimson error, blue checking.
+ */
 export const ProtectionHealthCard: React.FC = () => {
   const theme = useAppStore((s) => s.theme);
   const networkQuality = useAppStore((s) => s.networkQuality);
@@ -26,6 +32,10 @@ export const ProtectionHealthCard: React.FC = () => {
   const hasLocationFix = useEmergencyStore((s) => s.hasLocationFix);
   const coordinates = useEmergencyStore((s) => s.coordinates);
   const batteryLevel = useTelemetryStore((s) => s.batteryLevel);
+  const protectionArmed = useAppStore((s) => s.protectionArmed);
+  const isEmergencyActive = useEmergencyStore((s) => s.isEmergencyActive);
+  const isSirenRinging = useEmergencyStore((s) => s.isSirenRinging);
+  const micState = useAudioMonitorState();
 
   const t = getDesignTokens(theme, isStealthMode);
 
@@ -80,6 +90,21 @@ export const ProtectionHealthCard: React.FC = () => {
       ? Math.max(0, Math.round((Date.now() - coordinates.timestamp) / 1000))
       : null;
 
+  // Reports what the live audio monitor is actually doing, not just whether permission was granted.
+  const micItem = (): HealthItem => {
+    const base = { key: 'mic', label: 'Microphone Audio' };
+    if (micOk === null) return { ...base, detail: 'Checking...', status: 'checking' };
+    if (!micOk || micState === 'denied') return { ...base, detail: 'Mic permission not granted', status: 'error' };
+    if (!protectionArmed) return { ...base, detail: 'Paused (protection disarmed)', status: 'warn' };
+    if (isEmergencyActive) return { ...base, detail: 'In use by SOS recorder', status: 'ok' };
+    if (isSirenRinging) return { ...base, detail: 'Meter paused while siren sounds', status: 'ok' };
+    if (micState === 'running') return { ...base, detail: 'Live dB meter running · SOS capture ready', status: 'ok' };
+    if (micState === 'stalled') return { ...base, detail: 'Mic meter stalled — restarting', status: 'warn' };
+    if (micState === 'off') return { ...base, detail: 'Mic monitor not running', status: 'warn' };
+    // 'starting': the recorder has not delivered a real metering sample yet.
+    return { ...base, detail: 'Starting mic meter...', status: 'checking' };
+  };
+
   const items: HealthItem[] = [
     {
       key: 'gps',
@@ -101,27 +126,19 @@ export const ProtectionHealthCard: React.FC = () => {
           ? 'ok'
           : 'warn',
     },
-    {
-      key: 'mic',
-      label: 'Microphone Audio',
-      detail:
-        micOk === null
-          ? 'Checking...'
-          : micOk
-          ? 'Ready for dB & 10s SOS capture'
-          : 'Mic permission not granted',
-      status: micOk === null ? 'checking' : micOk ? 'ok' : 'error',
-    },
+    micItem(),
     {
       key: 'accel',
       label: 'Motion Sensor',
       detail:
         accelOk === null
           ? 'Checking...'
-          : accelOk
-          ? '3-axis accelerometer active'
-          : 'Unavailable on this device',
-      status: accelOk === null ? 'checking' : accelOk ? 'ok' : 'warn',
+          : !accelOk
+          ? 'Unavailable on this device'
+          : !protectionArmed
+          ? 'Paused (protection disarmed)'
+          : '3-axis accelerometer active',
+      status: accelOk === null ? 'checking' : !accelOk || !protectionArmed ? 'warn' : 'ok',
     },
     {
       key: 'cloud',
@@ -155,9 +172,13 @@ export const ProtectionHealthCard: React.FC = () => {
 
   const errorCount = items.filter((i) => i.status === 'error').length;
   const warnCount = items.filter((i) => i.status === 'warn').length;
+  const pendingCount = items.filter((i) => i.status === 'checking').length;
+  const okCount = items.filter((i) => i.status === 'ok').length;
 
+  // ALL READY only when every check is genuinely ok: a mic meter that is still 'starting' (or any pending check)
+  // keeps the badge at CHECKING, so it can never contradict "AUDIO PEAK -- dB STARTING…" on the hero card.
   const overall =
-    checking
+    checking || (pendingCount > 0 && errorCount === 0 && warnCount === 0)
       ? { label: 'CHECKING', fg: t.blue, bg: t.blueSoft }
       : errorCount > 0
       ? { label: `${errorCount} ISSUE${errorCount > 1 ? 'S' : ''}`, fg: t.crimson, bg: t.crimsonSoft }
@@ -165,56 +186,50 @@ export const ProtectionHealthCard: React.FC = () => {
       ? { label: 'PARTIAL', fg: t.amber, bg: t.amberSoft }
       : { label: 'ALL READY', fg: t.emerald, bg: t.emeraldSoft };
 
-  const dotColor = (st: CheckStatus) => {
-    if (st === 'ok') return t.emerald;
-    if (st === 'warn') return t.amber;
-    if (st === 'error') return t.crimson;
-    return t.blue;
+  // bff5315 dot colours.
+  const dotStyle = (st: CheckStatus) => {
+    if (st === 'ok') return { backgroundColor: t.emerald };
+    if (st === 'warn') return { backgroundColor: t.amber };
+    if (st === 'error') return { backgroundColor: t.crimson };
+    return { backgroundColor: t.blue };
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
-      <Pressable onPress={() => setExpanded((e) => !e)} style={styles.headerRow}>
-        <View style={[styles.iconBox, { backgroundColor: overall.bg }]}>
-          <MaterialCommunityIcons
-            name={errorCount > 0 ? 'shield-alert-outline' : 'shield-check-outline'}
-            size={18}
-            color={overall.fg}
-          />
-        </View>
+    <View>
+      <Pressable
+        onPress={() => setExpanded((e) => !e)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`Protection health: ${overall.label}. ${items
+          .map((i) => `${i.label} ${i.status}`)
+          .join(', ')}`}
+        style={({ pressed }) => [styles.row, { backgroundColor: t.cardInner }, pressed && styles.pressed]}
+      >
         <View style={styles.flex}>
-          <Text style={[styles.title, { color: t.textPrimary }]}>Protection Health Monitor</Text>
-          <Text style={[styles.sub, { color: t.textMuted }]}>
-            {expanded ? 'Tap to collapse diagnostics' : 'GPS · Mic · Sensors · Command Center'}
+          <Text style={[styles.label, { color: t.textMuted }]} numberOfLines={1}>
+            PROTECTION HEALTH
           </Text>
+          {/* Dots + a fixed-length count: nothing here can truncate on a 375 px screen. */}
+          <View style={styles.dotRow}>
+            {items.map((item) => (
+              <View key={item.key} style={[styles.dot, dotStyle(item.status)]} />
+            ))}
+            <Text style={[styles.dotHint, tabular, { color: t.textMuted }]}>
+              {okCount}/{items.length} OK
+            </Text>
+          </View>
         </View>
         <View style={[styles.pill, { backgroundColor: overall.bg }]}>
           <Text style={[styles.pillText, { color: overall.fg }]}>{overall.label}</Text>
         </View>
-        <MaterialCommunityIcons
-          name={expanded ? 'chevron-up' : 'chevron-down'}
-          size={20}
-          color={t.textMuted}
-        />
+        <MaterialCommunityIcons name={expanded ? 'chevron-up' : 'chevron-down'} size={20} color={t.textMuted} />
       </Pressable>
 
-      {/* Compact inline status dots when collapsed */}
-      {!expanded ? (
-        <View style={styles.compactRow}>
-          {items.map((item) => (
-            <View key={item.key} style={[styles.compactChip, { backgroundColor: t.cardInner }]}>
-              <View style={[styles.dot, { backgroundColor: dotColor(item.status) }]} />
-              <Text style={[styles.compactLabel, { color: t.textSecondary }]} numberOfLines={1}>
-                {item.label.split(' ')[0]}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : (
+      {expanded ? (
         <View style={styles.list}>
           {items.map((item) => (
             <View key={item.key} style={[styles.itemRow, { backgroundColor: t.cardInner }]}>
-              <View style={[styles.dot, { backgroundColor: dotColor(item.status) }]} />
+              <View style={[styles.dot, dotStyle(item.status)]} />
               <View style={styles.flex}>
                 <Text style={[styles.itemLabel, { color: t.textPrimary }]}>{item.label}</Text>
                 <Text style={[styles.itemDetail, tabular, { color: t.textSecondary }]}>
@@ -227,11 +242,8 @@ export const ProtectionHealthCard: React.FC = () => {
           <Pressable
             disabled={checking}
             onPress={() => void runDiagnostics()}
-            style={({ pressed }) => [
-              styles.recheckBtn,
-              { backgroundColor: t.cardInner },
-              pressed && { opacity: 0.75 },
-            ]}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.recheckBtn, { backgroundColor: t.cardInner }, pressed && styles.pressed]}
           >
             <MaterialCommunityIcons name="refresh" size={15} color={t.blue} />
             <Text style={[styles.recheckText, { color: t.blue }]}>
@@ -239,32 +251,30 @@ export const ProtectionHealthCard: React.FC = () => {
             </Text>
           </Pressable>
         </View>
-      )}
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { borderRadius: 24, padding: 16 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconBox: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 14, fontWeight: '700' },
-  sub: { fontSize: 11, marginTop: 2 },
-  pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
-  pillText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
-  compactRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
-  compactChip: {
+  flex: { flex: 1, minWidth: 0 },
+  pressed: { opacity: 0.75 },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 10,
+    gap: 10,
+    minHeight: MIN_TOUCH,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  compactLabel: { fontSize: 11, fontWeight: '600' },
+  label: { ...TYPE.micro },
+  dotRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  dotHint: { fontSize: 12, fontWeight: '400', marginLeft: 4 },
+  pill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  pillText: { ...TYPE.pill },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  list: { marginTop: 12, gap: 8 },
+  list: { marginTop: 8, gap: 8 },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -273,16 +283,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  itemLabel: { fontSize: 13, fontWeight: '700' },
-  itemDetail: { fontSize: 11, marginTop: 2 },
+  itemLabel: { fontSize: 13, fontWeight: '600' },
+  itemDetail: { fontSize: 11, fontWeight: '400', marginTop: 2 },
   recheckBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     borderRadius: 12,
-    paddingVertical: 10,
+    minHeight: MIN_TOUCH,
     marginTop: 2,
   },
-  recheckText: { fontSize: 12, fontWeight: '700' },
+  recheckText: { fontSize: 12, fontWeight: '600' },
 });

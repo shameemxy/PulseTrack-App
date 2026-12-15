@@ -4,7 +4,6 @@ import { env } from '../config/env';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
 import { useTelemetryStore } from '../stores/useTelemetryStore';
-import { triggerTier3BleMesh } from './tier3_ble_mesh';
 import { hasNativeSmsPermission, isNativeSmsAvailable, sendDirectSms } from '../../modules/pulsetrack-sms';
 
 export function compileCompressedSmsPayload(familyLink?: string | null): string {
@@ -39,7 +38,6 @@ export async function triggerTier2SmsFallback(
 
   const contactPhones = contacts.map((c) => c.phone).filter(Boolean);
   const recipients = contactPhones.length > 0 ? contactPhones : [env.emergencyDispatchPhone];
-  const afterSmsFailure = () => (Platform.OS === 'android' ? triggerTier3BleMesh() : false);
 
   try {
     // Android EAS build: silent SMS through the SIM. SEND_SMS is requested during onboarding, never mid-emergency.
@@ -73,17 +71,17 @@ export async function triggerTier2SmsFallback(
       }
     }
 
-    // Stealth Mode never opens a visible composer: record the failure and move on to the BLE beacon.
+    // Stealth Mode never opens a visible composer: record the failure.
     if (useEmergencyStore.getState().isStealthMode) {
       emergencyStore.setDelivery({ sms: 'failed' });
-      return afterSmsFailure();
+      return false;
     }
 
     // iOS, Expo Go, or Android without the native module / permission: the user finishes sending in the composer.
     const isAvailable = await SMS.isAvailableAsync();
     if (!isAvailable) {
       emergencyStore.setDelivery({ sms: 'unavailable' });
-      return afterSmsFailure();
+      return false;
     }
 
     const { result } = await SMS.sendSMSAsync(recipients, payload);
@@ -97,10 +95,10 @@ export async function triggerTier2SmsFallback(
     }
 
     emergencyStore.setDelivery({ sms: 'failed' });
-    return afterSmsFailure();
+    return false;
   } catch (error) {
     console.warn('[PulseTrack SMS] Tier 2 error:', error);
     emergencyStore.setDelivery({ sms: 'failed' });
-    return afterSmsFailure();
+    return false;
   }
 }

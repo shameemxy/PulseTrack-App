@@ -4,41 +4,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { BentoBox } from '../components/common/BentoBox';
-import { MeshRelayWidget } from '../components/safe/MeshRelayWidget';
 import { ZoneMap } from '../components/safe/ZoneMap';
 import { IntelCaptureModal } from '../components/safe/IntelCaptureModal';
-import { useMeshStore } from '../stores/useMeshStore';
 import { useAppStore } from '../stores/useAppStore';
 import { telemetryService } from '../services/telemetry';
-import { bleMeshService } from '../services/tier3_ble_mesh';
 import { getThemeColors } from '../theme/colors';
 import { typography } from '../theme/typography';
 
 export const SafeDashboardScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const [intelModalVisible, setIntelModalVisible] = useState(false);
-  const isRelayActive = useMeshStore((state) => state.isRelayActive);
-  const setRelayActive = useMeshStore((state) => state.setRelayActive);
   const isBackgroundMonitoring = useAppStore((state) => state.isBackgroundMonitoring);
   const setMonitoringActive = useAppStore((state) => state.setMonitoringActive);
 
   const theme = useAppStore((state) => state.theme);
   const colors = getThemeColors(theme);
 
-  const handleToggleRelay = () => {
-    const next = !isRelayActive;
-    setRelayActive(next);
-    if (next) {
-      bleMeshService.startScanning();
-    } else {
-      bleMeshService.stopScanning();
-    }
-  };
-
   const handleDeactivateAll = () => {
     Alert.alert(
       'Deactivate All Background Monitoring?',
-      'This will stop background BLE scanning, accelerometer monitoring, and acoustic sensors to save 100% of remaining battery.',
+      'This will stop accelerometer monitoring, and acoustic sensors to save 100% of remaining battery.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -46,9 +31,6 @@ export const SafeDashboardScreen: React.FC = () => {
           style: 'destructive',
           onPress: () => {
             telemetryService.stop();
-            bleMeshService.stopScanning();
-            bleMeshService.stopAdvertising();
-            setRelayActive(false);
             setMonitoringActive(false);
             Alert.alert('Sensors Powered Down', 'Device transitioned to ultra-low-power idle state.');
           },
@@ -71,7 +53,7 @@ export const SafeDashboardScreen: React.FC = () => {
 
           <View style={styles.headerTitleContainer}>
             <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-              Safe Citizen & Mesh Console
+              Safe Citizen Console
             </Text>
             <Text style={[styles.headerSub, { color: colors.accentGreen }]}>
               CIVILIAN VOLUNTEER RADAR
@@ -86,37 +68,6 @@ export const SafeDashboardScreen: React.FC = () => {
             <Text style={[styles.intelBtnText, { color: colors.accentCyan }]}>+ INTEL</Text>
           </TouchableOpacity>
         </View>
-
-        {/* Mesh Relay Status Bento */}
-        <BentoBox
-          title="BLE Mesh Relay Telemetry"
-          subtitle="Autonomous ad-hoc peer relay node"
-          icon={<MaterialCommunityIcons name="leak" size={20} color={colors.accentGreen} />}
-          headerRight={
-            <TouchableOpacity
-              onPress={handleToggleRelay}
-              style={[
-                styles.toggleRelayBtn,
-                {
-                  backgroundColor: isRelayActive ? colors.accentGreenSoft : colors.surfaceSubtle,
-                  borderColor: isRelayActive ? colors.accentGreen : colors.cardBorder,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.toggleRelayText,
-                  { color: isRelayActive ? colors.accentGreen : colors.textMuted },
-                ]}
-              >
-                {isRelayActive ? 'RELAY ON' : 'PAUSED'}
-              </Text>
-            </TouchableOpacity>
-          }
-          span={2}
-        >
-          <MeshRelayWidget />
-        </BentoBox>
 
         {/* Interactive Tactical Map */}
         <BentoBox
@@ -184,7 +135,7 @@ export const SafeDashboardScreen: React.FC = () => {
                   : 'DEACTIVATE BACKGROUND MONITORING'}
               </Text>
               <Text style={[styles.killswitchSub, { color: colors.textMuted }]}>
-                Kill all sensor polling & Bluetooth mesh scanning to preserve critical phone battery
+                Kill all sensor polling to preserve critical phone battery
               </Text>
             </View>
           </TouchableOpacity>
@@ -249,17 +200,6 @@ const styles = StyleSheet.create({
   intelBtnText: {
     fontFamily: typography.fontFamily,
     fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-  },
-  toggleRelayBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  toggleRelayText: {
-    fontFamily: typography.fontFamily,
-    fontSize: typography.sizes.xs - 1,
     fontWeight: typography.weights.bold,
   },
   intelDispatchBtn: {

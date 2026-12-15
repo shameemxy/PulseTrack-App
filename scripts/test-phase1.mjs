@@ -10,7 +10,8 @@ import {
 } from '../src/services/routeGeometry.ts';
 import { backoffMs, selectRunnable } from '../src/services/outboxOrder.ts';
 import { recordMotionPeak, recordNoisePeak, snapshotPeaks, resetPeaks } from '../src/services/peakTracker.ts';
-import { ImpactDetector } from '../src/services/impactDetector.ts';
+import { ImpactDetector, STILL_HOLD_MS, WARMUP_MS } from '../src/services/impactDetector.ts';
+import { AudioGate, dbfsToSpl, MOTION_BLANKING_MS } from '../src/services/audioGate.ts';
 import { normalizePhone } from '../supabase/functions/notify-contacts/phone.ts';
 import {
   computeBaseScore,
@@ -232,40 +233,189 @@ test('keeps the max inside the window and forgets old peaks', () => {
   assert.deepEqual(snapshotPeaks(25_000), { peakMs2: 0, peakDb: 0 }); // everything > 12 s old
 });
 
-console.log('impact detector (40 ms samples)');
-function run(samples, threshold = 15) {
-  const d = new ImpactDetector();
-  let now = 10_000;
-  for (const v of samples) {
-    const r = d.push(v, now, threshold);
-    if (r.triggered) return { ...r, at: now - 10_000 };
-    now += 40;
+console.log('impact detector (20 ms samples, fall + crash patterns)');
+const STEP = 20;
+const THR = 25;
+/** A scripted run: each item is {n, mag} (n samples of magnitude `mag` in g) or {n, ms2} (n samples of motion ms2). */
+const mag = (n, g) => ({ n, g });
+const move = (n, ms2) => ({ n, g: 1 + ms2 / 9.81 });
+const calm = (ms) => move(Math.round(ms / STEP), 0.3);
+function runImpact(script, { threshold = THR, prelude = true, detector } = {}) {
+  const d = detector ?? new ImpactDetector();
+  let t = 100_000;
+  const steps = prelude ? [calm(WARMUP_MS + 500), ...script] : script;
+  for (const seg of steps) {
+    for (let i = 0; i < seg.n; i += 1) {
+      const r = d.push({ magnitudeG: typeof seg.g === 'function' ? seg.g(i) : seg.g, tMs: t }, threshold);
+      if (r.triggered) return { ...r, at: t };
+      t += STEP;
+    }
   }
   return { triggered: false };
 }
-const still = (n) => Array(n).fill(0.4);
-test('a single 40 ms spike of 18 m/s2 followed by stillness triggers (old 200 ms / 2-sample logic missed it)', () => {
-  const r = run([...still(10), 18, ...still(60)]);
+
+test('set-down: lowered gently, one 35 m/s2 contact spike, then lying still does NOT trigger', () => {
+  assert.equal(runImpact([mag(12, 0.85), move(1, 35), calm(6000)]).triggered, false);
+});
+test('a single 80 m/s2 sample followed by stillness does NOT trigger (old "hard" rule removed)', () => {
+  assert.equal(runImpact([move(1, 80), calm(6000)]).triggered, false);
+});
+test('three 28 m/s2 samples in 500 ms then stillness do NOT trigger (old "burst" rule removed)', () => {
+  assert.equal(runImpact([move(1, 28), calm(120), move(1, 28), calm(120), move(1, 28), calm(6000)]).triggered, false);
+});
+test('pick-up: lift with a dip to 0.75 g and a 20 m/s2 jolt, then held still does NOT trigger', () => {
+  assert.equal(runImpact([move(25, 6), mag(6, 0.75), move(2, 20), move(30, 5), calm(6000)]).triggered, false);
+});
+test('running: 22 m/s2 foot strikes every 280 ms for 8 s, then stopping, does NOT trigger', () => {
+  const stride = [move(1, 40), move(13, 5)];
+  const run = Array(28).fill(stride).flat();
+  assert.equal(runImpact([...run, calm(6000)]).triggered, false);
+});
+test('cushion drop: 250 ms free-fall, 30 m/s2 landing, then lying still triggers a FALL', () => {
+  const r = runImpact([mag(13, 0.1), move(2, 30), calm(5000)]);
   assert.equal(r.triggered, true);
-  assert.equal(r.kind, 'fall_still');
+  assert.equal(r.kind, 'fall');
+  near(r.peak, 30, 0.5, 'peak');
 });
-test('a hard impact >= 2x threshold triggers immediately', () => {
-  const r = run([...still(5), 34]);
-  assert.equal(r.kind, 'hard');
+test('the fall only triggers after >= 2.5 s of stillness (not instantly)', () => {
+  const d = new ImpactDetector();
+  let t = 100_000;
+  const feed = (g, n) => {
+    for (let i = 0; i < n; i += 1) {
+      const r = d.push({ magnitudeG: g, tMs: t }, THR);
+      t += STEP;
+      if (r.triggered) return t;
+    }
+    return null;
+  };
+  feed(1, 150);
+  feed(0.1, 13);
+  feed(1 + 30 / 9.81, 2);
+  const landed = t;
+  const firedAt = feed(1.03, 400);
+  assert.ok(firedAt !== null && firedAt - landed >= STILL_HOLD_MS, `fired ${firedAt && firedAt - landed} ms after landing`);
 });
-test('strong impacts that old code divided by 9.81 are no longer discarded (raw 6 g = 49 m/s2)', () => {
-  assert.equal(run([...still(5), (6 - 1) * 9.81]).kind, 'hard');
+test('dropped, then immediately grabbed (movement within 2 s) does NOT trigger', () => {
+  assert.equal(runImpact([mag(13, 0.1), move(2, 30), calm(1200), move(20, 8), move(100, 6), calm(1500)]).triggered, false);
 });
-test('three over-threshold samples in 500 ms trigger a burst', () => {
-  assert.equal(run([...still(5), 16, 17, 16]).kind, 'burst');
+test('free-fall too short (80 ms) before a 30 m/s2 hit does NOT arm the fall rule', () => {
+  assert.equal(runImpact([mag(4, 0.1), move(2, 30), calm(6000)]).triggered, false);
 });
-test('a spike followed by continued movement does NOT trigger', () => {
-  const walking = Array(80).fill(0).map((_, i) => 4 + (i % 3));
-  assert.equal(run([...still(5), 18, ...walking]).triggered, false);
+test('free-fall followed by an impact after 600 ms does NOT count (window is 400 ms)', () => {
+  assert.equal(runImpact([mag(13, 0.1), calm(600), move(2, 30), calm(6000)]).triggered, false);
+});
+test('crash: 160 ms sustained 60 m/s2 shock, then still triggers a CRASH', () => {
+  const r = runImpact([move(8, 60), calm(5000)]);
+  assert.equal(r.triggered, true);
+  assert.equal(r.kind, 'crash');
+});
+test('a crash followed by continued movement (walking away) does NOT trigger', () => {
+  const walking = Array(400).fill(0).map((_, i) => move(1, 4 + (i % 3)));
+  assert.equal(runImpact([move(8, 60), ...walking]).triggered, false);
 });
 test('ordinary walking (peaks ~10 m/s2) never triggers', () => {
-  const walk = Array(250).fill(0).map((_, i) => (i % 25 === 0 ? 10 : 2));
-  assert.equal(run(walk).triggered, false);
+  const walk = Array(400).fill(0).map((_, i) => move(1, i % 25 === 0 ? 10 : 2));
+  assert.equal(runImpact(walk).triggered, false);
+});
+test('a crash inside the first 2.5 s warm-up is ignored', () => {
+  assert.equal(runImpact([move(8, 60), calm(6000)], { prelude: false }).triggered, false);
+});
+test('a sensor-time gap > 500 ms (app resumed) restarts the warm-up, so a crash right after it is ignored', () => {
+  const d = new ImpactDetector();
+  let t = 100_000;
+  for (let i = 0; i < 200; i += 1) d.push({ magnitudeG: 1, tMs: (t += STEP) }, THR);
+  t += 30_000; // suspended for 30 s, then events resume
+  let fired = false;
+  for (let i = 0; i < 8; i += 1) fired = d.push({ magnitudeG: 1 + 60 / 9.81, tMs: (t += STEP) }, THR).triggered || fired;
+  for (let i = 0; i < 300; i += 1) fired = d.push({ magnitudeG: 1.03, tMs: (t += STEP) }, THR).triggered || fired;
+  assert.equal(fired, false);
+});
+test('startWarmup() discards a pending candidate', () => {
+  const d = new ImpactDetector();
+  let t = 100_000;
+  for (let i = 0; i < 200; i += 1) d.push({ magnitudeG: 1, tMs: (t += STEP) }, THR);
+  for (let i = 0; i < 8; i += 1) d.push({ magnitudeG: 1 + 60 / 9.81, tMs: (t += STEP) }, THR);
+  d.startWarmup();
+  let fired = false;
+  for (let i = 0; i < 300; i += 1) fired = d.push({ magnitudeG: 1.03, tMs: (t += STEP) }, THR).triggered || fired;
+  assert.equal(fired, false);
+});
+test('the High-Sensitivity threshold (x0.85) still needs the pattern', () => {
+  const thr = THR * 0.85;
+  assert.equal(runImpact([move(1, 30), calm(6000)], { threshold: thr }).triggered, false);
+  assert.equal(runImpact([mag(13, 0.1), move(2, 30), calm(5000)], { threshold: thr }).kind, 'fall');
+});
+
+console.log('audio gate (100 ms polling, 1.5 s window)');
+const IOS = 'ios';
+const ANDROID = 'android';
+const AUDIO_THR = 80;
+function runAudio(dbfsList, platform = IOS, { gate = new AudioGate(), t0 = 0, thr = AUDIO_THR } = {}) {
+  let t = t0;
+  for (const dbfs of dbfsList) {
+    const r = gate.push(dbfsToSpl(dbfs, platform), t, thr);
+    if (r.triggered) return { ...r, at: t - t0 };
+    t += 100;
+  }
+  return { triggered: false };
+}
+const repeat = (pattern, times) => Array(times).fill(pattern).flat();
+
+test('iOS speech (about -30..-22 dBFS) reads ~40-50 dB and never triggers in 30 s', () => {
+  const speech = Array(300).fill(0).map((_, i) => -30 + (i % 9));
+  near(dbfsToSpl(-25, IOS), 45, 5, 'speech dB');
+  assert.equal(runAudio(speech).triggered, false);
+});
+test('a single clap (-3 dBFS for one poll, then decaying) never triggers', () => {
+  assert.equal(runAudio([...Array(20).fill(-40), -3, -18, -30, ...Array(30).fill(-45)]).triggered, false);
+});
+test('a clap that clips two polls in a row still does not trigger', () => {
+  assert.equal(runAudio([...Array(20).fill(-40), -2, -2, -20, -35, ...Array(30).fill(-45)]).triggered, false);
+});
+test('5 Hz clapping (loud poll, quiet poll, repeat) for 6 s never triggers', () => {
+  assert.equal(runAudio(repeat([-4, -26], 30)).triggered, false);
+});
+test('desk taps (one loud poll per 300 ms) never trigger', () => {
+  assert.equal(runAudio(repeat([-3, -35, -40], 40)).triggered, false);
+});
+test('a 2 s scream (about -5..-8 dBFS, one dip) triggers once the 1.5 s window fills', () => {
+  const scream = [-6, -5, -7, -6, -8, -5, -6, -12, -6, -7, -5, -6, -8, -6, -5, -7, -6, -6, -5, -7];
+  const r = runAudio([...Array(10).fill(-45), ...scream]);
+  assert.equal(r.triggered, true);
+  assert.ok(r.recent.length > 10, 'carries the recent-sample log for the __DEV__ trace');
+});
+test('a scream with 3 consecutive dropouts does NOT trigger', () => {
+  const broken = [-6, -5, -7, -6, -8, -5, -6, -20, -20, -20, -6, -7, -5, -6, -8, -6, -5, -7];
+  assert.equal(runAudio(broken).triggered, false);
+});
+test('a loud stretch containing a near-silent dip (> 12 dB under the threshold) does NOT trigger', () => {
+  const dip = [-6, -5, -7, -6, -8, -5, -6, -45, -6, -7, -5, -6, -8, -6, -5, -7, -6, -5];
+  assert.equal(runAudio(dip).triggered, false);
+});
+test('11 loud samples of 15 (one short of the 12 needed, misses never consecutive) does NOT trigger', () => {
+  const eleven = [-6, -6, -12, -6, -6, -12, -6, -6, -12, -6, -6, -12, -6, -6, -6]; // 4 misses -> 11 hits
+  assert.equal(runAudio(eleven).triggered, false);
+});
+test('12 loud samples of 15 (the minimum, misses never consecutive) triggers', () => {
+  const twelve = [-6, -6, -12, -6, -6, -12, -6, -6, -12, -6, -6, -6, -6, -6, -6]; // 3 misses -> 12 hits
+  assert.equal(runAudio(twelve).triggered, true);
+});
+test('audio is ignored for 1 s after a handling jolt, then needs a fresh full window', () => {
+  const gate = new AudioGate();
+  gate.noteMotionSpike(0);
+  const r = runAudio(Array(40).fill(-5), IOS, { gate });
+  assert.equal(r.triggered, true);
+  assert.ok(r.at >= MOTION_BLANKING_MS + 1400, `fired at ${r.at} ms`);
+});
+test('Android: a peak-hold clap (about -6 dBFS) stays under the 80 dB trigger; a -4 dBFS shout passes', () => {
+  assert.ok(dbfsToSpl(-6.5, ANDROID) < 80);
+  assert.ok(dbfsToSpl(-4, ANDROID) >= 80);
+  assert.equal(runAudio(repeat([-6.5, -30], 40), ANDROID).triggered, false);
+  assert.equal(runAudio(Array(20).fill(-4), ANDROID).triggered, true);
+});
+test('High-Sensitivity (75 dB threshold) lets a slightly quieter sustained shout through', () => {
+  assert.equal(runAudio(Array(20).fill(-9), IOS, { thr: AUDIO_THR - 5 }).triggered, true);
+  assert.equal(runAudio(Array(20).fill(-9), IOS).triggered, false);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

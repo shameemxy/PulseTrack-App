@@ -16,6 +16,7 @@ function json(body: unknown, status = 200): Response {
  *  1. delete Storage files of media older than 72 h, and only mark a row removed when its file is really gone
  *  2. sweep orphaned Storage objects (rows already deleted by the legacy raw DELETE job)
  *  3. delete incident rows whose files are all gone (purge_expired_emergency_data keeps the rest)
+ *  4. delete expired / long-ended live_shares (Live Share Tracking)
  */
 Deno.serve(async (req) => {
   const supabase = createClient(
@@ -71,12 +72,16 @@ Deno.serve(async (req) => {
     });
     if (purgeErr) errors.push(`purge_expired_emergency_data: ${purgeErr.message}`);
 
+    const { data: sharesDeleted, error: sharesErr } = await supabase.rpc('purge_expired_live_shares');
+    if (sharesErr) errors.push(`purge_expired_live_shares: ${sharesErr.message}`);
+
     if (errors.length) console.error('[purge-expired] completed with errors:', errors);
     return json({
       ok: errors.length === 0,
       removedFiles,
       removedOrphans,
       deletedIncidents: deleted ?? 0,
+      deletedLiveShares: sharesDeleted ?? 0,
       ...(errors.length ? { errors } : {}),
     });
   } catch (err) {

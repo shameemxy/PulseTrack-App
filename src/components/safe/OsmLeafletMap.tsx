@@ -17,7 +17,6 @@ export interface OsmMapData {
   plannedRoute: LatLngPoint[];
   deviatedRoute: LatLngPoint[];
   simulatedPoint: LatLngPoint | null;
-  rally: (LatLngPoint & { label: string }) | null;
   pins: OsmMapPin[];
   dark: boolean;
 }
@@ -46,7 +45,6 @@ window.render=function(d){
   if(d.plannedRoute.length>1){L.polyline(d.plannedRoute.map(ll),{color:'#2563EB',weight:5}).addTo(layer);}
   if(d.deviatedRoute.length>1){L.polyline(d.deviatedRoute.map(ll),{color:'#DC2626',weight:4,dashArray:'8 8'}).addTo(layer);}
   if(d.simulatedPoint){L.circleMarker(ll(d.simulatedPoint),{radius:9,color:'#fff',weight:2,fillColor:'#D97706',fillOpacity:1}).bindTooltip('Simulated drift point').addTo(layer);}
-  if(d.rally){L.circleMarker(ll(d.rally),{radius:8,color:'#fff',weight:2,fillColor:'#059669',fillOpacity:1}).bindTooltip('Rally: '+d.rally.label).addTo(layer);}
   d.pins.forEach(function(p){L.circleMarker([p.latitude,p.longitude],{radius:7,color:'#fff',weight:2,fillColor:p.color,fillOpacity:1}).bindTooltip(p.label).addTo(layer);});
   if(first){map.setView(ll(d.center),15);first=false;}
 };

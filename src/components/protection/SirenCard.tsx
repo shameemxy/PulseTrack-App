@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppStore } from '../../stores/useAppStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { audioSirenService } from '../../services/audioSiren';
-import { getDesignTokens, cardShadow } from '../../theme/design';
+import { getDesignTokens, ON_FILL, cardShadow, LAYOUT } from '../../theme/design';
 
 export const SirenCard: React.FC = () => {
   const theme = useAppStore((s) => s.theme);
@@ -20,9 +20,12 @@ export const SirenCard: React.FC = () => {
   return (
     <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
       <View style={styles.row}>
+        <View style={[styles.iconBox, { backgroundColor: t.crimsonSoft }]}>
+          <MaterialCommunityIcons name="bullhorn-outline" size={20} color={t.crimson} />
+        </View>
         <View style={styles.flex}>
           <Text style={[styles.title, { color: t.textPrimary }]}>3000Hz Rescue Siren</Text>
-          <Text style={[styles.sub, { color: t.textSecondary }]}>
+          <Text style={[styles.sub, { color: t.textMuted }]} numberOfLines={2}>
             {isStealthMode
               ? 'Muted while Stealth Mode is enabled.'
               : 'Penetrating offline acoustic tone through loudspeaker.'}
@@ -40,9 +43,9 @@ export const SirenCard: React.FC = () => {
           <MaterialCommunityIcons
             name={isSirenRinging ? 'volume-off' : 'volume-high'}
             size={18}
-            color={isSirenRinging ? '#FFFFFF' : t.primaryText}
+            color={isSirenRinging ? ON_FILL : t.primaryText}
           />
-          <Text style={[styles.btnText, { color: isSirenRinging ? '#FFFFFF' : t.primaryText }]}>
+          <Text style={[styles.btnText, { color: isSirenRinging ? ON_FILL : t.primaryText }]}>
             {isSirenRinging ? 'Stop' : 'Sound'}
           </Text>
         </Pressable>
@@ -52,8 +55,15 @@ export const SirenCard: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  card: { borderRadius: 24, padding: 18 },
+  flex: { flex: 1, minWidth: 0 },
+  card: { borderRadius: LAYOUT.cardRadius, padding: LAYOUT.cardPad },
+  iconBox: {
+    width: LAYOUT.iconBadge,
+    height: LAYOUT.iconBadge,
+    borderRadius: LAYOUT.iconBadgeRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 15, fontWeight: '700' },
   sub: { fontSize: 12, lineHeight: 17, marginTop: 2 },
@@ -61,7 +71,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: 14,
   },

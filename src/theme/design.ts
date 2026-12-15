@@ -115,3 +115,41 @@ export const MIN_TOUCH = 48;
 export const tabular: Pick<TextStyle, 'fontVariant'> = {
   fontVariant: ['tabular-nums'],
 };
+
+/**
+ * Literal colours bff5315 used inline: white text/icons/switch thumbs on saturated fills (crimson SOS pill, active
+ * banner) and the modal backdrop (VictimDashboard). Named here so components stop repeating the hex.
+ */
+export const ON_FILL = '#FFFFFF';
+export const SCRIM = 'rgba(0, 0, 0, 0.55)';
+
+/**
+ * Layout metrics, taken 1:1 from bff5315 ModeHubScreen / ProtectionScreen: 18 px screen padding, 24 px card radius,
+ * 18 px card padding, 14 px gap between cards, 42 px icon badges with 14 px radius.
+ */
+export const LAYOUT = {
+  screenPad: 18,
+  cardRadius: 24,
+  cardPad: 18,
+  compactRadius: 18,
+  gap: 14,
+  iconBadge: 42,
+  iconBadgeRadius: 14,
+} as const;
+
+/**
+ * Apple SF-style type roles (UI_ARCHITECTURE.md §3): 600 Semibold for titles, buttons and metric numbers;
+ * 500 Medium for labels and pills; 400 Regular for subtitles. Nothing heavier than 600.
+ */
+export const TYPE = {
+  /** Small uppercase label above a card title ("ACTIVE · MOTION & AUDIO"). */
+  eyebrow: { fontSize: 11, fontWeight: '500', letterSpacing: 0.9 } as TextStyle,
+  /** Muted uppercase section header between card groups ("SELECT OPERATING MODE"). */
+  sectionLabel: { fontSize: 11, fontWeight: '500', letterSpacing: 1.2 } as TextStyle,
+  cardTitle: { fontSize: 15, fontWeight: '600' } as TextStyle,
+  /** Uppercase micro labels inside cards ("MOTION PEAK"). */
+  micro: { fontSize: 10, fontWeight: '500', letterSpacing: 0.8 } as TextStyle,
+  pill: { fontSize: 10, fontWeight: '500', letterSpacing: 0.8 } as TextStyle,
+  /** Card subtitles / descriptions. */
+  sub: { fontSize: 12, fontWeight: '400', lineHeight: 17 } as TextStyle,
+} as const;

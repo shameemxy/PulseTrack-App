@@ -34,13 +34,6 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ tier, isStealth }) => 
           <Text style={[styles.badgeText, { color: '#F59E0B' }]}>TIER 2: CELLULAR SMS</Text>
         </View>
       );
-    case 'tier3_ble':
-      return (
-        <View style={[styles.badge, styles.tier3Badge]}>
-          <MaterialCommunityIcons name="bluetooth-connect" size={14} color="#EF4444" />
-          <Text style={[styles.badgeText, { color: '#EF4444' }]}>TIER 3: BLE MESH BEACON</Text>
-        </View>
-      );
     default:
       return (
         <View style={[styles.badge, styles.idleBadge]}>
@@ -74,10 +67,6 @@ const styles = StyleSheet.create({
   tier2Badge: {
     backgroundColor: 'rgba(245, 158, 11, 0.12)',
     borderColor: 'rgba(245, 158, 11, 0.4)',
-  },
-  tier3Badge: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderColor: 'rgba(239, 68, 68, 0.5)',
   },
   stealthBadge: {
     backgroundColor: '#0a0a0a',

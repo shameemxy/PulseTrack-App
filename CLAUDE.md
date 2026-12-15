@@ -16,6 +16,7 @@ PulseTrack is a smartphone-only multimodal emergency detection and response ecos
 3. **Strict TypeScript & Clean Builds:** Run `npx tsc --noEmit` in both repos after edits. Never leave unused imports, syntax errors, or broken bindings.
 4. **Honest Error Handling & Security:** Never hardcode API keys in client code (`EXPO_PUBLIC_*` or `NEXT_PUBLIC_*`). Keep `GEMINI_API_KEY` and service-role keys strictly in Supabase Edge Function secrets. Never fake AI outputs when an API call fails—log the real HTTP error and surface clean fallback status.
 5. **Minimal, Surgical Diffs:** Make clean, targeted fixes rather than rewriting working UI layouts. Do not mention "zero-cost" or free-tier limitations anywhere in UI text.
+- **UI Design System:** Strictly follow `UI_ARCHITECTURE.md` for all mobile UI, spacing, tokens, and screen layouts.
 
 ## 3. Known Critical Bugs to Diagnose & Fix (In Priority Order)
 

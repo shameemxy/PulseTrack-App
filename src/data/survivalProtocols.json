@@ -3,7 +3,7 @@
     "id": "proto-earthquake",
     "category": "earthquake",
     "title": "Earthquake: Drop, Cover, and Hold On",
-    "summary": "Immediate seismic protection protocol. Source: NDMA India / Red Cross (Verified 2026-11).",
+    "summary": "Immediate seismic protection protocol.",
     "criticalSteps": [
       "DROP onto your hands and knees immediately before shaking knocks you down.",
       "COVER your head and neck under a sturdy table or against an interior load-bearing wall.",
@@ -24,13 +24,28 @@
       "shaking",
       "tremor",
       "aftershock"
-    ]
+    ],
+    "source": "NDMA India / IFRC",
+    "helpline": "112",
+    "synonyms": [
+      "quake",
+      "tremor",
+      "building shaking",
+      "ground shaking"
+    ],
+    "hindiKannadaTerms": [
+      "bhukamp",
+      "भूकंप",
+      "bhookampa",
+      "ಭೂಕಂಪ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-collapse",
     "category": "collapse",
     "title": "Structural Collapse & Trapped Under Rubble",
-    "summary": "Airway protection and rescue signaling when pinned in debris. Source: NDMA / INSARAG (Verified 2026-11).",
+    "summary": "Airway protection and rescue signaling when pinned in debris.",
     "criticalSteps": [
       "Cover nose and mouth with cloth or shirt to filter concrete silica dust.",
       "Slow your breathing to conserve oxygen in confined void spaces.",
@@ -52,18 +67,36 @@
       "buried",
       "dust",
       "void"
-    ]
+    ],
+    "source": "NDMA India / INSARAG",
+    "helpline": "112",
+    "synonyms": [
+      "trapped",
+      "rubble",
+      "debris",
+      "buried",
+      "building collapse",
+      "stuck under"
+    ],
+    "hindiKannadaTerms": [
+      "malba",
+      "मलबा",
+      "imarat giri",
+      "kattada kusita",
+      "ಕಟ್ಟಡ ಕುಸಿತ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-flood",
     "category": "flood",
     "title": "Flash Flood & Coastal Surge Evacuation",
-    "summary": "High-ground evacuation and water hazard protocol. Source: NDMA India (Verified 2026-11).",
+    "summary": "High-ground evacuation and water hazard protocol.",
     "criticalSteps": [
       "Move immediately to higher floors or elevated ground; avoid basements and underpasses.",
       "Switch off main electricity breakers and LPG cylinder valves if safe before water enters.",
       "Never walk through moving water deeper than 15 cm or drive into flooded roads.",
-      "If trapped inside, move to the roof\u2014never an enclosed attic without an exit."
+      "If trapped inside, move to the roof—never an enclosed attic without an exit."
     ],
     "dos": [
       "Keep drinking water, medicines, and phone in a sealed waterproof pouch.",
@@ -80,13 +113,30 @@
       "water",
       "landslide",
       "surge"
-    ]
+    ],
+    "source": "NDMA India",
+    "helpline": "1078",
+    "synonyms": [
+      "flash flood",
+      "water rising",
+      "storm surge",
+      "inundation"
+    ],
+    "hindiKannadaTerms": [
+      "baadh",
+      "बाढ़",
+      "pravaaha",
+      "ಪ್ರವಾಹ",
+      "neere",
+      "ನೆರೆ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-fire",
     "category": "fire",
     "title": "Building Fire & Dense Smoke Escape",
-    "summary": "Low-crawl evacuation and smoke inhalation prevention. Source: Red Cross / NFPA (Verified 2026-11).",
+    "summary": "Low-crawl evacuation and smoke inhalation prevention.",
     "criticalSteps": [
       "Crawl low beneath the smoke layer where cleaner, cooler air remains.",
       "Test closed doors with the back of your hand before opening; if hot, use an alternate route.",
@@ -108,16 +158,34 @@
       "evacuation",
       "flames",
       "suffocation"
-    ]
+    ],
+    "source": "Indian Red Cross / NFPA",
+    "helpline": "101",
+    "synonyms": [
+      "smoke",
+      "burning building",
+      "fire evacuation",
+      "house fire",
+      "flames"
+    ],
+    "hindiKannadaTerms": [
+      "aag",
+      "आग",
+      "dhuan",
+      "धुआं",
+      "benki",
+      "ಬೆಂಕಿ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-bleeding",
     "category": "medical",
     "title": "Severe Bleeding & Tourniquet Control",
-    "summary": "Life-threatening hemorrhage control. Source: Red Cross / Stop The Bleed (Verified 2026-11).",
+    "summary": "Life-threatening hemorrhage control.",
     "criticalSteps": [
       "Expose the wound and apply firm, continuous direct pressure with clean cloth or gauze.",
-      "If blood soaks through, add more cloth on top\u2014do not remove the first layer.",
+      "If blood soaks through, add more cloth on top—do not remove the first layer.",
       "For severe limb bleeding that will not stop, apply a tourniquet 5-7 cm above the wound (never over a joint).",
       "Tighten until bright red bleeding stops and note the exact time applied."
     ],
@@ -137,13 +205,37 @@
       "wound",
       "trauma",
       "cut"
-    ]
+    ],
+    "source": "Indian Red Cross / Stop The Bleed",
+    "helpline": "108",
+    "synonyms": [
+      "blood",
+      "cut",
+      "wound",
+      "haemorrhage",
+      "hemorrhage",
+      "laceration",
+      "stab",
+      "spurting"
+    ],
+    "hindiKannadaTerms": [
+      "khoon",
+      "खून",
+      "rakt",
+      "रक्त",
+      "khoon beh raha",
+      "rakta",
+      "ರಕ್ತ",
+      "gaaya",
+      "ಗಾಯ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-cpr",
     "category": "medical",
     "title": "Unresponsive Casualty & Hands-Only CPR",
-    "summary": "Cardiac arrest response for adults. Source: AHA / Red Cross (Verified 2026-11).",
+    "summary": "Cardiac arrest response for adults.",
     "criticalSteps": [
       "Check scene safety, tap shoulders firmly, and shout to check responsiveness.",
       "Call 108 / 112 on speakerphone and ask a bystander for an AED if available.",
@@ -166,13 +258,35 @@
       "breathing",
       "pulse",
       "faint"
-    ]
+    ],
+    "source": "AHA / Indian Resuscitation Council",
+    "helpline": "108",
+    "synonyms": [
+      "unconscious",
+      "not breathing",
+      "no pulse",
+      "cardiac arrest",
+      "collapsed",
+      "unresponsive",
+      "fainted"
+    ],
+    "hindiKannadaTerms": [
+      "behosh",
+      "बेहोश",
+      "saans nahi",
+      "सांस नहीं",
+      "prajne illa",
+      "ಪ್ರಜ್ಞೆ ಇಲ್ಲ",
+      "usiru illa",
+      "ಉಸಿರು ಇಲ್ಲ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-snakebite",
     "category": "medical",
     "title": "Venomous Snakebite First Aid (India)",
-    "summary": "Immobilization and rapid antivenom transfer. Source: WHO / Ministry of Health India (Verified 2026-11).",
+    "summary": "Immobilization and rapid antivenom transfer.",
     "criticalSteps": [
       "Move the casualty calmly away from the snake; reassure them to keep heart rate low.",
       "Immobilize the bitten limb with a loose splint at or slightly below heart level.",
@@ -195,18 +309,37 @@
       "cobra",
       "viper",
       "krait"
-    ]
+    ],
+    "source": "WHO / MoHFW India",
+    "helpline": "108",
+    "synonyms": [
+      "snake",
+      "snake bite",
+      "cobra",
+      "krait",
+      "viper",
+      "venom"
+    ],
+    "hindiKannadaTerms": [
+      "saanp",
+      "साँप",
+      "saanp ne kaata",
+      "haavu",
+      "ಹಾವು",
+      "haavu kachchide"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-heatstroke",
     "category": "medical",
     "title": "Heatstroke & Severe Dehydration",
-    "summary": "Rapid cooling for hyperthermia (>40C / confusion). Source: WHO / NDMA (Verified 2026-11).",
+    "summary": "Rapid cooling for hyperthermia (>40C / confusion).",
     "criticalSteps": [
       "Move the person immediately into shade or an air-conditioned space and loosen clothing.",
       "Cool rapidly: douse with cool water, fan continuously, and place wet cloths on neck, armpits, and groin.",
       "If fully conscious and not vomiting, give small sips of ORS (Oral Rehydration Solution) or cool water.",
-      "If confused, slurring speech, or unconscious, call 108 / 112\u2014heatstroke is a medical emergency."
+      "If confused, slurring speech, or unconscious, call 108 / 112—heatstroke is a medical emergency."
     ],
     "dos": [
       "Monitor breathing continuously while cooling.",
@@ -223,13 +356,32 @@
       "dehydration",
       "ors",
       "fainting"
-    ]
+    ],
+    "source": "WHO / NDMA Heat Action Plan",
+    "helpline": "108",
+    "synonyms": [
+      "heat stroke",
+      "sunstroke",
+      "overheating",
+      "dehydration",
+      "heat exhaustion"
+    ],
+    "hindiKannadaTerms": [
+      "loo",
+      "लू",
+      "loo lagna",
+      "garmi",
+      "गर्मी",
+      "bisilu",
+      "ಬಿಸಿಲು"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-gasleak",
     "category": "general",
     "title": "LPG / Chemical Gas Leak Response",
-    "summary": "Ignition prevention and upwind evacuation. Source: NDMA India (Verified 2026-11).",
+    "summary": "Ignition prevention and upwind evacuation.",
     "criticalSteps": [
       "Do not touch ANY electrical switches, phones, doorbells, or flames inside the leak zone.",
       "Open doors and windows wide if immediately reachable, and turn off the LPG regulator.",
@@ -252,13 +404,31 @@
       "leak",
       "fumes",
       "explosion"
-    ]
+    ],
+    "source": "NDMA India / PESO",
+    "helpline": "1906",
+    "synonyms": [
+      "gas leak",
+      "lpg",
+      "cylinder",
+      "gas smell",
+      "chemical leak",
+      "fumes"
+    ],
+    "hindiKannadaTerms": [
+      "gas leak",
+      "cylinder leak",
+      "गैस",
+      "anila sorike",
+      "ಅನಿಲ ಸೋರಿಕೆ"
+    ],
+    "verified": "2026-12"
   },
   {
     "id": "proto-hostile",
     "category": "hostile",
     "title": "Active Threat: Run, Hide, Protect",
-    "summary": "Personal safety during violent or hostile incidents. Source: Red Cross / Civil Defense (Verified 2026-11).",
+    "summary": "Personal safety during violent or hostile incidents.",
     "criticalSteps": [
       "RUN: If a clear escape route exists, evacuate immediately and leave belongings behind.",
       "HIDE: If escape is blocked, lock/barricade doors, stay out of sight behind solid cover, and silence your phone.",
@@ -281,6 +451,1701 @@
       "hide",
       "police",
       "danger"
-    ]
+    ],
+    "source": "Indian Red Cross / Civil Defence",
+    "helpline": "100",
+    "synonyms": [
+      "attack",
+      "shooter",
+      "terror",
+      "armed",
+      "gunman",
+      "riot",
+      "threat"
+    ],
+    "hindiKannadaTerms": [
+      "hamla",
+      "हमला",
+      "danga",
+      "दंगा",
+      "daali",
+      "ದಾಳಿ"
+    ],
+    "verified": "2026-12"
+  },
+  {
+    "id": "proto-fracture",
+    "category": "trauma",
+    "title": "Fracture & Suspected Broken Bone",
+    "summary": "Immobilise the injured limb and get medical care.",
+    "criticalSteps": [
+      "Keep the injured part still in the position found; do not try to straighten it.",
+      "Support it with a splint (rolled newspaper, board) padded with cloth, tied above and below the injury.",
+      "For an open wound over the bone, cover it with a clean dressing; press around, not on, the bone.",
+      "Apply a cold pack wrapped in cloth for up to 20 minutes to reduce swelling.",
+      "Call 108 for thigh, hip, pelvis or open fractures, or if the limb is pale, cold or numb."
+    ],
+    "dos": [
+      "Check fingers or toes for warmth and feeling after splinting.",
+      "Remove rings and watches before swelling starts."
+    ],
+    "donts": [
+      "Do not push a protruding bone back in.",
+      "Do not let the person walk on a suspected leg fracture."
+    ],
+    "tags": [
+      "fracture",
+      "broken bone",
+      "splint",
+      "sprain"
+    ],
+    "synonyms": [
+      "broken arm",
+      "broken leg",
+      "bone broken",
+      "dislocation",
+      "crack"
+    ],
+    "hindiKannadaTerms": [
+      "haddi tooti",
+      "हड्डी टूटी",
+      "fracture",
+      "moole muritha",
+      "ಮೂಳೆ ಮುರಿತ"
+    ],
+    "source": "Indian Red Cross First Aid Manual / IFRC",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-burn-thermal",
+    "category": "trauma",
+    "title": "Burns: Heat, Flame & Scalds",
+    "summary": "Cool the burn fast with running water and cover it loosely.",
+    "criticalSteps": [
+      "Stop the burning: smother flames (Stop, Drop, Roll) and move away from the heat source.",
+      "Cool the burn under cool running tap water for 20 minutes, as soon as possible.",
+      "Remove rings, watches and clothing near the burn unless stuck to the skin.",
+      "Cover loosely with cling film or a clean, non-fluffy cloth.",
+      "Call 108 for burns larger than the person's palm, on the face, hands, genitals, or for any child."
+    ],
+    "dos": [
+      "Keep the person warm while cooling only the burned area.",
+      "Give sips of water if fully conscious."
+    ],
+    "donts": [
+      "Do not apply ice, toothpaste, butter, oil or turmeric.",
+      "Do not burst blisters."
+    ],
+    "tags": [
+      "burn",
+      "scald",
+      "flame",
+      "hot water"
+    ],
+    "synonyms": [
+      "burnt",
+      "burned",
+      "hot oil",
+      "boiling water",
+      "blister",
+      "fire burn"
+    ],
+    "hindiKannadaTerms": [
+      "jal gaya",
+      "जल गया",
+      "jalna",
+      "जलना",
+      "suttagaaya",
+      "ಸುಟ್ಟ ಗಾಯ"
+    ],
+    "source": "WHO Burns Fact Sheet / Indian Red Cross",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-burn-chemical",
+    "category": "trauma",
+    "title": "Chemical Burns & Acid Attack",
+    "summary": "Flush chemicals off the skin and eyes with large amounts of water.",
+    "criticalSteps": [
+      "Protect yourself with gloves or cloth; move the person to fresh air.",
+      "Brush off any dry powder, then flush the area with cool running water for at least 20 minutes.",
+      "Remove contaminated clothing and jewellery while flushing.",
+      "For eyes, hold the eyelid open and rinse from the inner corner outward for 20 minutes.",
+      "Call 108; for an acid attack also call 112 so police are alerted."
+    ],
+    "dos": [
+      "Keep the chemical container or label to show doctors.",
+      "Keep flushing on the way if transport is delayed."
+    ],
+    "donts": [
+      "Do not try to neutralise acid with alkali (or vice versa).",
+      "Do not rub the eyes or skin."
+    ],
+    "tags": [
+      "chemical burn",
+      "acid",
+      "alkali",
+      "acid attack"
+    ],
+    "synonyms": [
+      "acid thrown",
+      "bleach",
+      "corrosive",
+      "chemical in eye",
+      "cement burn"
+    ],
+    "hindiKannadaTerms": [
+      "tezaab",
+      "तेज़ाब",
+      "acid hamla",
+      "aamla",
+      "ಆಮ್ಲ"
+    ],
+    "source": "WHO / Indian Red Cross",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-burn-electrical",
+    "category": "trauma",
+    "title": "Electric Shock & Electrical Burns",
+    "summary": "Cut the power first, then check breathing and treat burns.",
+    "criticalSteps": [
+      "Do not touch the person until the power is switched off at the mains or the plug is pulled.",
+      "If you cannot switch it off, stand on dry wood or rubber and push the source away with a dry wooden stick.",
+      "Check breathing; if not breathing normally, call 108 and start CPR.",
+      "Cool entry and exit burns with running water and cover with a clean dressing.",
+      "Everyone with an electric shock needs a hospital check, even if they seem fine."
+    ],
+    "dos": [
+      "Stay at least 18 m away from fallen high-voltage lines and call the electricity board.",
+      "Watch for an irregular heartbeat."
+    ],
+    "donts": [
+      "Do not use metal or wet objects to move the source.",
+      "Do not go near a person touching a high-voltage line."
+    ],
+    "tags": [
+      "electric shock",
+      "electrocution",
+      "current"
+    ],
+    "synonyms": [
+      "electrocuted",
+      "live wire",
+      "shock",
+      "power line",
+      "transformer"
+    ],
+    "hindiKannadaTerms": [
+      "current laga",
+      "करंट लगा",
+      "bijli ka jhatka",
+      "बिजली का झटका",
+      "current hodedide",
+      "ವಿದ್ಯುತ್ ಆಘಾತ"
+    ],
+    "source": "Indian Red Cross / AHA",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-head-injury",
+    "category": "trauma",
+    "title": "Head Injury & Concussion",
+    "summary": "Watch for danger signs after any blow to the head.",
+    "criticalSteps": [
+      "Keep the person still and lying down; support the head and neck if a spinal injury is possible.",
+      "Control scalp bleeding with gentle pressure using a clean cloth.",
+      "Call 108 if unconscious (even briefly), vomiting repeatedly, confused, has a seizure, or blood/fluid from ears or nose.",
+      "If unconscious but breathing, keep the airway open and monitor breathing until help arrives."
+    ],
+    "dos": [
+      "Watch the person closely for 24 hours.",
+      "Note the time of injury and any loss of consciousness."
+    ],
+    "donts": [
+      "Do not give alcohol or sleeping pills.",
+      "Do not remove a helmet unless the airway is blocked."
+    ],
+    "tags": [
+      "head injury",
+      "concussion",
+      "skull"
+    ],
+    "synonyms": [
+      "hit head",
+      "head wound",
+      "fell on head",
+      "head bleeding",
+      "knocked out"
+    ],
+    "hindiKannadaTerms": [
+      "sir pe chot",
+      "सिर पर चोट",
+      "thale ge petu",
+      "ತಲೆಗೆ ಪೆಟ್ಟು"
+    ],
+    "source": "Indian Red Cross / NICE head injury guidance",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-spinal",
+    "category": "trauma",
+    "title": "Suspected Spinal / Neck Injury",
+    "summary": "Do not move the person unless they are in immediate danger.",
+    "criticalSteps": [
+      "Suspect a spinal injury after falls from height, road crashes, diving accidents or neck pain/tingling.",
+      "Tell the person not to move; hold the head still in line with the body with both hands.",
+      "Call 108 and keep holding until trained help takes over.",
+      "Move only if in danger (fire, traffic), keeping head, neck and body in a straight line."
+    ],
+    "dos": [
+      "Keep the person warm and reassured.",
+      "If vomiting, roll them on their side as one unit with helpers."
+    ],
+    "donts": [
+      "Do not bend or twist the neck.",
+      "Do not sit the person up or remove a helmet."
+    ],
+    "tags": [
+      "spinal injury",
+      "neck injury",
+      "back injury"
+    ],
+    "synonyms": [
+      "broken neck",
+      "broken back",
+      "cannot move legs",
+      "fell from height",
+      "paralysed"
+    ],
+    "hindiKannadaTerms": [
+      "reedh ki haddi",
+      "रीढ़ की हड्डी",
+      "gardan me chot",
+      "kuttige petu",
+      "ಕುತ್ತಿಗೆ ಪೆಟ್ಟು"
+    ],
+    "source": "Indian Red Cross / IFRC",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-choking-adult",
+    "category": "trauma",
+    "title": "Choking: Adult & Child Over 1 Year",
+    "summary": "Back blows and abdominal thrusts to clear a blocked airway.",
+    "criticalSteps": [
+      "Ask \"Are you choking?\" If they can cough, encourage strong coughing.",
+      "If they cannot breathe, speak or cough: lean them forward and give up to 5 firm back blows between the shoulder blades.",
+      "Then give up to 5 abdominal thrusts: fist above the navel, pull sharply inward and upward.",
+      "Repeat 5 back blows and 5 thrusts until the object comes out.",
+      "If they become unresponsive, call 108 and start CPR."
+    ],
+    "dos": [
+      "For pregnant or obese people, give chest thrusts instead of abdominal thrusts.",
+      "Get a medical check after abdominal thrusts."
+    ],
+    "donts": [
+      "Do not do blind finger sweeps.",
+      "Do not give water to someone who is choking."
+    ],
+    "tags": [
+      "choking",
+      "airway blocked",
+      "heimlich"
+    ],
+    "synonyms": [
+      "choke",
+      "food stuck",
+      "cannot breathe",
+      "swallowed coin",
+      "something stuck in throat"
+    ],
+    "hindiKannadaTerms": [
+      "gale me atka",
+      "गले में अटका",
+      "dum ghutna",
+      "दम घुटना",
+      "gantalalli sikkide",
+      "ಗಂಟಲಲ್ಲಿ ಸಿಕ್ಕಿದೆ"
+    ],
+    "source": "Indian Red Cross / ERC / AHA",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-choking-infant",
+    "category": "trauma",
+    "title": "Choking: Infant Under 1 Year",
+    "summary": "Back blows and chest thrusts for a choking baby.",
+    "criticalSteps": [
+      "Lay the baby face down along your forearm, head lower than the body, supporting the jaw.",
+      "Give up to 5 back blows between the shoulder blades with the heel of your hand.",
+      "Turn the baby face up and give up to 5 chest thrusts with two fingers on the centre of the chest.",
+      "Repeat until the object comes out; if the baby becomes unresponsive, call 108 and start infant CPR."
+    ],
+    "dos": [
+      "Check the mouth and remove an object only if clearly visible.",
+      "Get the baby checked by a doctor afterwards."
+    ],
+    "donts": [
+      "Do not give abdominal thrusts to a baby.",
+      "Do not hold the baby upside down by the feet."
+    ],
+    "tags": [
+      "infant choking",
+      "baby choking"
+    ],
+    "synonyms": [
+      "baby choking",
+      "newborn choking",
+      "toddler choking",
+      "milk choking"
+    ],
+    "hindiKannadaTerms": [
+      "bachcha atka",
+      "बच्चे का दम घुटना",
+      "magu",
+      "ಮಗು ಉಸಿರುಗಟ್ಟಿದೆ"
+    ],
+    "source": "Indian Red Cross / ERC Paediatric BLS",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-drowning",
+    "category": "trauma",
+    "title": "Drowning Rescue & Resuscitation",
+    "summary": "Rescue safely, then give breaths and CPR.",
+    "criticalSteps": [
+      "Reach or throw, don't go: use a pole, rope, tube or bottle so you do not drown too.",
+      "Once out of water, check breathing; call 108.",
+      "If not breathing normally, give 5 rescue breaths, then 30 chest compressions to 2 breaths.",
+      "If breathing, place in the recovery position and keep warm."
+    ],
+    "dos": [
+      "Everyone rescued from drowning needs a hospital check.",
+      "Remove wet clothes and cover with dry cloth."
+    ],
+    "donts": [
+      "Do not try to drain water by pressing the stomach.",
+      "Do not enter fast-flowing water without training."
+    ],
+    "tags": [
+      "drowning",
+      "near drowning",
+      "water rescue"
+    ],
+    "synonyms": [
+      "drowned",
+      "fell in water",
+      "pulled from water",
+      "swimming accident",
+      "well",
+      "river"
+    ],
+    "hindiKannadaTerms": [
+      "doob gaya",
+      "डूब गया",
+      "doobna",
+      "डूबना",
+      "neeralli mulugide",
+      "ನೀರಲ್ಲಿ ಮುಳುಗಿದೆ"
+    ],
+    "source": "WHO Drowning Prevention / ERC",
+    "verified": "2026-12",
+    "helpline": "112"
+  },
+  {
+    "id": "proto-nosebleed",
+    "category": "trauma",
+    "title": "Nosebleed",
+    "summary": "Lean forward and pinch the soft part of the nose.",
+    "criticalSteps": [
+      "Sit down and lean forward (not back).",
+      "Pinch the soft part of the nose firmly for 10 to 15 minutes without letting go.",
+      "Breathe through the mouth and spit out blood.",
+      "Get medical help if bleeding lasts more than 20 minutes or follows a head injury."
+    ],
+    "dos": [
+      "Apply a cold cloth to the bridge of the nose.",
+      "Rest and avoid blowing the nose for a few hours."
+    ],
+    "donts": [
+      "Do not tilt the head back.",
+      "Do not stuff cotton deep into the nose."
+    ],
+    "tags": [
+      "nosebleed",
+      "nose bleeding"
+    ],
+    "synonyms": [
+      "epistaxis",
+      "blood from nose",
+      "bleeding nose"
+    ],
+    "hindiKannadaTerms": [
+      "naak se khoon",
+      "नाक से खून",
+      "nakseer",
+      "moogininda rakta",
+      "ಮೂಗಿನಿಂದ ರಕ್ತ"
+    ],
+    "source": "Indian Red Cross / NHS",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-eye-injury",
+    "category": "trauma",
+    "title": "Eye Injury & Object in Eye",
+    "summary": "Rinse small particles; protect and do not press on a penetrating injury.",
+    "criticalSteps": [
+      "For dust or small particles, blink and rinse with clean water.",
+      "For chemicals, rinse continuously for 20 minutes and call 108.",
+      "For an object stuck in the eye, do not remove it; cover both eyes loosely to stop eye movement.",
+      "Go to an eye hospital or emergency department urgently."
+    ],
+    "dos": [
+      "Wash your hands before touching near the eye.",
+      "Keep the person calm and still."
+    ],
+    "donts": [
+      "Do not rub the eye.",
+      "Do not press on an injured eyeball."
+    ],
+    "tags": [
+      "eye injury",
+      "foreign body eye"
+    ],
+    "synonyms": [
+      "something in eye",
+      "eye hit",
+      "eye bleeding",
+      "eye pain"
+    ],
+    "hindiKannadaTerms": [
+      "aankh me chot",
+      "आंख में चोट",
+      "kannige petu",
+      "ಕಣ್ಣಿಗೆ ಪೆಟ್ಟು"
+    ],
+    "source": "Indian Red Cross / AIIMS RP Centre guidance",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-road-accident",
+    "category": "trauma",
+    "title": "Road Accident & Good Samaritan Help",
+    "summary": "Make the scene safe, call 112/108 and help without legal fear.",
+    "criticalSteps": [
+      "Park safely, switch on hazard lights and warn traffic; do not stand in moving lanes.",
+      "Call 112 or 108 with the exact location and number of injured.",
+      "Check breathing and control heavy bleeding with firm pressure.",
+      "Do not move victims unless there is fire or other danger; support the head and neck if you must.",
+      "Under India's Good Samaritan law you cannot be forced to give personal details or be held liable for helping."
+    ],
+    "dos": [
+      "Switch off the vehicle ignition if safe.",
+      "Note number plates and landmarks for responders."
+    ],
+    "donts": [
+      "Do not remove a motorcyclist's helmet unless they are not breathing.",
+      "Do not give food or water to the injured."
+    ],
+    "tags": [
+      "road accident",
+      "car crash",
+      "bike accident",
+      "good samaritan"
+    ],
+    "synonyms": [
+      "accident",
+      "crash",
+      "hit by car",
+      "collision",
+      "two wheeler accident",
+      "highway accident"
+    ],
+    "hindiKannadaTerms": [
+      "durghatna",
+      "दुर्घटना",
+      "accident hua",
+      "apaghata",
+      "ಅಪಘಾತ"
+    ],
+    "source": "MoRTH Good Samaritan Rules 2015 / Indian Red Cross",
+    "verified": "2026-12",
+    "helpline": "112"
+  },
+  {
+    "id": "proto-dog-bite",
+    "category": "bites",
+    "title": "Dog / Animal Bite & Rabies Prevention",
+    "summary": "Wash the wound for 15 minutes and start anti-rabies vaccine the same day.",
+    "criticalSteps": [
+      "Wash the bite immediately with soap and running water for at least 15 minutes.",
+      "Apply an antiseptic (povidone-iodine) if available.",
+      "Go to a hospital the same day for anti-rabies vaccine; deep or bleeding bites also need rabies immunoglobulin.",
+      "Complete every vaccine dose on the schedule given (usually days 0, 3, 7 and 28).",
+      "Note the animal; tell the doctor if it is unvaccinated, stray, or dies or behaves strangely."
+    ],
+    "dos": [
+      "Treat bites from cats, monkeys and bats the same way.",
+      "Get a tetanus shot if not up to date."
+    ],
+    "donts": [
+      "Do not apply chilli, turmeric, lime or oil to the wound.",
+      "Do not stitch or tightly bandage the bite."
+    ],
+    "tags": [
+      "dog bite",
+      "rabies",
+      "animal bite"
+    ],
+    "synonyms": [
+      "dog bit",
+      "bitten by dog",
+      "stray dog",
+      "monkey bite",
+      "cat bite",
+      "cat scratch",
+      "bite"
+    ],
+    "hindiKannadaTerms": [
+      "kutte ne kaata",
+      "कुत्ते ने काटा",
+      "kutta kaata",
+      "naayi kachchide",
+      "ನಾಯಿ ಕಚ್ಚಿದೆ"
+    ],
+    "source": "WHO Rabies / NCDC National Rabies Control Programme",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-scorpion",
+    "category": "bites",
+    "title": "Scorpion Sting (Indian Red Scorpion)",
+    "summary": "Scorpion stings can be life-threatening, especially for children: go to hospital.",
+    "criticalSteps": [
+      "Keep the person calm and still; wash the sting site with soap and water.",
+      "Apply a cold pack wrapped in cloth to ease pain.",
+      "Go to the nearest hospital urgently, especially for children or if sweating, vomiting, cold limbs or breathlessness appear.",
+      "Doctors treat dangerous stings with specific medicines; do not delay for home remedies."
+    ],
+    "dos": [
+      "Note the time of the sting.",
+      "Remove rings or tight items near the sting."
+    ],
+    "donts": [
+      "Do not cut or suck the wound.",
+      "Do not apply a tourniquet."
+    ],
+    "tags": [
+      "scorpion",
+      "scorpion sting"
+    ],
+    "synonyms": [
+      "stung by scorpion",
+      "sting",
+      "bichu"
+    ],
+    "hindiKannadaTerms": [
+      "bichhu",
+      "बिच्छू",
+      "bichhu ne kaata",
+      "chelu",
+      "ಚೇಳು",
+      "chelu kutukide"
+    ],
+    "source": "ICMR / Indian Academy of Pediatrics scorpion sting guidance",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-bee-sting",
+    "category": "bites",
+    "title": "Bee / Wasp Stings & Swarm Attack",
+    "summary": "Escape the swarm, scrape out stings and watch for allergy.",
+    "criticalSteps": [
+      "If attacked by a swarm, run in a straight line to a building or vehicle; cover your face.",
+      "Scrape stingers out sideways with a card or fingernail.",
+      "Wash and apply a cold pack.",
+      "Call 108 for many stings, stings in the mouth/throat, or any breathing difficulty or swelling of face."
+    ],
+    "dos": [
+      "Watch for anaphylaxis for at least 30 minutes.",
+      "Remove rings before swelling."
+    ],
+    "donts": [
+      "Do not jump into water to escape bees.",
+      "Do not squeeze the stinger with tweezers."
+    ],
+    "tags": [
+      "bee sting",
+      "wasp sting",
+      "honeybee"
+    ],
+    "synonyms": [
+      "stung",
+      "swarm",
+      "hornet",
+      "bees attacked"
+    ],
+    "hindiKannadaTerms": [
+      "madhumakkhi",
+      "मधुमक्खी",
+      "tatiya",
+      "jenu",
+      "ಜೇನು",
+      "kadaju",
+      "ಕಡಜು"
+    ],
+    "source": "Indian Red Cross / NHS",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-poisoning",
+    "category": "bites",
+    "title": "Poisoning: Swallowed Chemicals, Pesticides & Medicines",
+    "summary": "Call for help, identify the poison and do not induce vomiting.",
+    "criticalSteps": [
+      "Remove the person from the source; if on skin, remove clothing and wash with water.",
+      "Call 108; for advice call the AIIMS National Poisons Information Centre 1800-116-117.",
+      "Keep the container or label to show doctors.",
+      "If unconscious but breathing, place in the recovery position; if not breathing, start CPR."
+    ],
+    "dos": [
+      "Note the time and amount taken.",
+      "For pesticide on skin, wash thoroughly with soap and water."
+    ],
+    "donts": [
+      "Do not induce vomiting or give salt water.",
+      "Do not give milk or oil unless a doctor advises it."
+    ],
+    "tags": [
+      "poisoning",
+      "pesticide",
+      "overdose",
+      "swallowed"
+    ],
+    "synonyms": [
+      "poison",
+      "drank pesticide",
+      "kerosene swallowed",
+      "phenyl",
+      "rat poison",
+      "tablet overdose",
+      "chemical swallowed"
+    ],
+    "hindiKannadaTerms": [
+      "zeher",
+      "ज़हर",
+      "keetnashak",
+      "कीटनाशक",
+      "visha",
+      "ವಿಷ"
+    ],
+    "source": "AIIMS NPIC / WHO",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-methanol",
+    "category": "bites",
+    "title": "Alcohol & Methanol (Spurious Liquor) Poisoning",
+    "summary": "Spurious liquor can cause blindness and death: hospital immediately.",
+    "criticalSteps": [
+      "Call 108 if someone is very drowsy, vomiting, breathless, or reports blurred vision after drinking.",
+      "Suspect methanol if several people fall ill after drinking the same liquor.",
+      "Keep the person on their side to prevent choking on vomit.",
+      "Take the remaining liquor or bottle to hospital for doctors."
+    ],
+    "dos": [
+      "Stay with the person and monitor breathing.",
+      "Inform police (112) of suspected spurious liquor."
+    ],
+    "donts": [
+      "Do not let them \"sleep it off\" alone.",
+      "Do not give more alcohol, coffee or cold showers."
+    ],
+    "tags": [
+      "alcohol poisoning",
+      "methanol",
+      "hooch"
+    ],
+    "synonyms": [
+      "spurious liquor",
+      "drunk unconscious",
+      "hooch tragedy",
+      "country liquor"
+    ],
+    "hindiKannadaTerms": [
+      "zehreeli sharab",
+      "ज़हरीली शराब",
+      "nakli daru",
+      "kalabereke madya",
+      "ಕಲಬೆರಕೆ ಮದ್ಯ"
+    ],
+    "source": "WHO Methanol Poisoning Outbreaks / AIIMS NPIC",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-heart-attack",
+    "category": "medical",
+    "title": "Heart Attack (Chest Pain)",
+    "summary": "Call 108, keep the person resting and be ready for CPR.",
+    "criticalSteps": [
+      "Call 108 immediately for chest pain or pressure spreading to the arm, jaw or back, with sweating or breathlessness.",
+      "Help the person sit in a comfortable half-sitting position and loosen tight clothing.",
+      "If not allergic and a doctor has not advised against it, they can chew one adult aspirin.",
+      "If they become unresponsive and stop breathing normally, start CPR."
+    ],
+    "dos": [
+      "Note the time pain started; it guides hospital treatment.",
+      "Help them take their own prescribed angina medicine."
+    ],
+    "donts": [
+      "Do not let them walk or drive to hospital.",
+      "Do not give food or drink."
+    ],
+    "tags": [
+      "heart attack",
+      "chest pain",
+      "cardiac"
+    ],
+    "synonyms": [
+      "chest pressure",
+      "angina",
+      "pain in left arm",
+      "mi",
+      "heart pain"
+    ],
+    "hindiKannadaTerms": [
+      "dil ka daura",
+      "दिल का दौरा",
+      "seene me dard",
+      "सीने में दर्द",
+      "hrudayaghata",
+      "ಹೃದಯಾಘಾತ",
+      "ede novu",
+      "ಎದೆ ನೋವು"
+    ],
+    "source": "AHA / Cardiological Society of India",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-stroke",
+    "category": "medical",
+    "title": "Stroke: BE-FAST",
+    "summary": "Recognise a stroke fast and get to a stroke-ready hospital.",
+    "criticalSteps": [
+      "Check BE-FAST: Balance loss, Eyes (vision loss), Face drooping, Arm weakness, Speech slurred, Time to call 108.",
+      "Call 108 immediately and note the time symptoms started.",
+      "Keep the person lying with head slightly raised; turn on their side if vomiting.",
+      "Ask for a hospital with CT scan and stroke treatment."
+    ],
+    "dos": [
+      "Stay with the person and reassure them.",
+      "Bring a list of their medicines."
+    ],
+    "donts": [
+      "Do not give food, water or medicines by mouth.",
+      "Do not wait to see if symptoms pass."
+    ],
+    "tags": [
+      "stroke",
+      "be fast",
+      "brain attack"
+    ],
+    "synonyms": [
+      "face drooping",
+      "slurred speech",
+      "arm weakness",
+      "paralysis",
+      "one side weak"
+    ],
+    "hindiKannadaTerms": [
+      "lakwa",
+      "लकवा",
+      "brain stroke",
+      "paarshvavaayu",
+      "ಪಾರ್ಶ್ವವಾಯು"
+    ],
+    "source": "AHA/ASA / Indian Stroke Association",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-seizure",
+    "category": "medical",
+    "title": "Seizure / Fits",
+    "summary": "Protect the person during the seizure and time it.",
+    "criticalSteps": [
+      "Stay calm; move hard or sharp objects away and cushion the head.",
+      "Time the seizure.",
+      "When jerking stops, roll them onto their side (recovery position).",
+      "Call 108 if it lasts over 5 minutes, repeats, happens in water, or it is their first seizure or they are injured or pregnant."
+    ],
+    "dos": [
+      "Loosen tight clothing around the neck.",
+      "Stay until they are fully awake."
+    ],
+    "donts": [
+      "Do not put anything in the mouth (no spoon, no keys).",
+      "Do not hold them down."
+    ],
+    "tags": [
+      "seizure",
+      "fits",
+      "epilepsy",
+      "convulsion"
+    ],
+    "synonyms": [
+      "fit",
+      "jerking",
+      "shaking unconscious",
+      "epileptic",
+      "foaming mouth"
+    ],
+    "hindiKannadaTerms": [
+      "mirgi",
+      "मिर्गी",
+      "daura pada",
+      "दौरा",
+      "fits",
+      "apasmaara",
+      "ಅಪಸ್ಮಾರ",
+      "moorchhe roga"
+    ],
+    "source": "WHO Epilepsy / Indian Epilepsy Society",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-hypoglycemia",
+    "category": "medical",
+    "title": "Low Blood Sugar (Diabetic Hypo)",
+    "summary": "Give fast sugar if the person can swallow.",
+    "criticalSteps": [
+      "Suspect low sugar in a diabetic who is shaky, sweaty, confused or unusually drowsy.",
+      "If awake and able to swallow, give fast sugar: glucose, a sweet drink, juice, or 3-4 teaspoons of sugar in water.",
+      "Recheck after 15 minutes; repeat once if not better, then give a snack.",
+      "If unconscious or unable to swallow, place on their side and call 108."
+    ],
+    "dos": [
+      "Check their sugar with a glucometer if available.",
+      "Stay with them until fully recovered."
+    ],
+    "donts": [
+      "Do not give food or drink to an unconscious person.",
+      "Do not give insulin."
+    ],
+    "tags": [
+      "hypoglycemia",
+      "low sugar",
+      "diabetes"
+    ],
+    "synonyms": [
+      "diabetic",
+      "sugar low",
+      "hypo",
+      "insulin reaction",
+      "shaky sweaty"
+    ],
+    "hindiKannadaTerms": [
+      "sugar kam",
+      "शुगर कम",
+      "madhumeh",
+      "मधुमेह",
+      "sakkare kammi",
+      "ಸಕ್ಕರೆ ಕಮ್ಮಿ"
+    ],
+    "source": "IDF / RSSDI",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-asthma",
+    "category": "medical",
+    "title": "Asthma Attack",
+    "summary": "Sit upright and use the reliever inhaler.",
+    "criticalSteps": [
+      "Help the person sit upright and stay calm; loosen tight clothing.",
+      "Help them use their reliever (blue) inhaler as prescribed, with a spacer if they have one.",
+      "If no improvement within a few minutes, use it again as per their asthma plan.",
+      "Call 108 if they cannot speak in sentences, lips turn blue, or the inhaler does not help."
+    ],
+    "dos": [
+      "Move away from smoke, dust or the trigger.",
+      "Keep them sitting, not lying down."
+    ],
+    "donts": [
+      "Do not leave them alone.",
+      "Do not use someone else's inhaler unless no other option and advised."
+    ],
+    "tags": [
+      "asthma",
+      "wheezing",
+      "breathless"
+    ],
+    "synonyms": [
+      "breathing difficulty",
+      "cannot breathe",
+      "inhaler",
+      "shortness of breath"
+    ],
+    "hindiKannadaTerms": [
+      "dama",
+      "दमा",
+      "saans phoolna",
+      "सांस फूलना",
+      "ubbasa",
+      "ಉಬ್ಬಸ",
+      "aasthama"
+    ],
+    "source": "GINA / Indian Chest Society",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-anaphylaxis",
+    "category": "medical",
+    "title": "Severe Allergic Reaction (Anaphylaxis)",
+    "summary": "Adrenaline auto-injector first, then call 108.",
+    "criticalSteps": [
+      "Look for swelling of face/lips/tongue, wheeze, breathlessness, widespread rash or collapse after a trigger (food, sting, medicine).",
+      "If they carry an adrenaline auto-injector, help them use it into the outer thigh.",
+      "Call 108 immediately.",
+      "Lie them flat with legs raised; if breathing is hard, let them sit up. Give a second auto-injector after 5 minutes if no better."
+    ],
+    "dos": [
+      "Remove the trigger if possible (scrape out sting).",
+      "Start CPR if they stop breathing."
+    ],
+    "donts": [
+      "Do not make them stand or walk.",
+      "Do not rely on antihistamine tablets alone."
+    ],
+    "tags": [
+      "anaphylaxis",
+      "allergy",
+      "allergic reaction"
+    ],
+    "synonyms": [
+      "swelling throat",
+      "face swelling",
+      "epipen",
+      "food allergy",
+      "peanut allergy",
+      "hives"
+    ],
+    "hindiKannadaTerms": [
+      "allergy",
+      "एलर्जी",
+      "soojan",
+      "सूजन",
+      "alarji",
+      "ಅಲರ್ಜಿ"
+    ],
+    "source": "WAO / Resuscitation Council UK",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-childbirth",
+    "category": "medical",
+    "title": "Emergency Childbirth",
+    "summary": "Support a natural birth until an ambulance arrives.",
+    "criticalSteps": [
+      "Call 108 (or 102 for free maternity transport in many states).",
+      "Wash hands; lay clean cloths and let the mother take a comfortable position.",
+      "Do not pull the baby; support the head and body as they come out.",
+      "Dry the baby, place skin-to-skin on the mother's chest and cover both.",
+      "Wait for the placenta naturally; do not pull the cord. Leave cord cutting to health workers if they are close."
+    ],
+    "dos": [
+      "Check the baby is breathing and crying; rub the back gently if not.",
+      "Encourage early breastfeeding."
+    ],
+    "donts": [
+      "Do not push on the mother's belly.",
+      "Do not bathe the newborn immediately."
+    ],
+    "tags": [
+      "childbirth",
+      "labour",
+      "delivery",
+      "pregnancy"
+    ],
+    "synonyms": [
+      "baby coming",
+      "contractions",
+      "water broke",
+      "giving birth",
+      "pregnant emergency"
+    ],
+    "hindiKannadaTerms": [
+      "prasav",
+      "प्रसव",
+      "delivery dard",
+      "heriage",
+      "ಹೆರಿಗೆ",
+      "prasava"
+    ],
+    "source": "WHO / MoHFW India (JSSK, 102)",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-hypothermia",
+    "category": "medical",
+    "title": "Hypothermia & Cold Wave",
+    "summary": "Warm the person gradually and get help.",
+    "criticalSteps": [
+      "Move the person to a warm, dry place; remove wet clothing.",
+      "Cover with blankets, including the head; use body-to-body warmth if needed.",
+      "Give warm, sweet drinks only if fully alert.",
+      "Call 108 if confused, very drowsy or shivering stops."
+    ],
+    "dos": [
+      "Handle the person gently.",
+      "In a cold wave, wear layers and check on elderly neighbours."
+    ],
+    "donts": [
+      "Do not rub the limbs or use direct heat like hot water bottles on skin.",
+      "Do not give alcohol."
+    ],
+    "tags": [
+      "hypothermia",
+      "cold wave",
+      "frostbite"
+    ],
+    "synonyms": [
+      "freezing",
+      "very cold",
+      "shivering",
+      "cold exposure"
+    ],
+    "hindiKannadaTerms": [
+      "thand lagna",
+      "ठंड लगना",
+      "sheet lahar",
+      "शीत लहर",
+      "chali",
+      "ಚಳಿ"
+    ],
+    "source": "IMD / NDMA Cold Wave Guidelines",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-dehydration",
+    "category": "medical",
+    "title": "Diarrhoea & Dehydration (ORS)",
+    "summary": "Replace fluids early with ORS.",
+    "criticalSteps": [
+      "Give ORS in small frequent sips after each loose stool; for children add zinc as advised by a doctor.",
+      "If no ORS packet: 6 level teaspoons sugar + half level teaspoon salt in 1 litre clean water.",
+      "Continue breastfeeding and normal food.",
+      "Get urgent care for blood in stool, sunken eyes, very little urine, drowsiness, or inability to drink."
+    ],
+    "dos": [
+      "Use boiled or purified water.",
+      "Wash hands with soap after toilet use."
+    ],
+    "donts": [
+      "Do not give antibiotics without a doctor.",
+      "Do not stop feeding."
+    ],
+    "tags": [
+      "dehydration",
+      "diarrhoea",
+      "ors",
+      "vomiting"
+    ],
+    "synonyms": [
+      "diarrhea",
+      "loose motion",
+      "cholera",
+      "dysentery",
+      "gastro"
+    ],
+    "hindiKannadaTerms": [
+      "dast",
+      "दस्त",
+      "loose motion",
+      "paani ki kami",
+      "bhedi",
+      "ಭೇದಿ"
+    ],
+    "source": "WHO/UNICEF ORS / MoHFW Stop Diarrhoea Campaign",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-recovery-position",
+    "category": "medical",
+    "title": "Unconscious but Breathing: Recovery Position",
+    "summary": "Keep the airway open while waiting for help.",
+    "criticalSteps": [
+      "Check for response and normal breathing (look, listen, feel for 10 seconds).",
+      "If breathing, kneel beside them, place the near arm at a right angle, bring the far arm across the chest.",
+      "Bend the far knee and roll them towards you onto their side; tilt the head back to keep the airway open.",
+      "Call 108 and keep checking breathing; start CPR if it stops."
+    ],
+    "dos": [
+      "Keep them warm.",
+      "Note any medical bracelet or card."
+    ],
+    "donts": [
+      "Do not give anything by mouth.",
+      "Do not leave them on their back."
+    ],
+    "tags": [
+      "recovery position",
+      "unconscious breathing",
+      "fainting"
+    ],
+    "synonyms": [
+      "passed out",
+      "fainted",
+      "drowsy",
+      "not waking up"
+    ],
+    "hindiKannadaTerms": [
+      "behosh",
+      "बेहोश",
+      "chakkar aakar gira",
+      "moorchhe",
+      "ಮೂರ್ಛೆ"
+    ],
+    "source": "Indian Red Cross / ERC",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-cyclone",
+    "category": "weather",
+    "title": "Cyclone Preparedness & Shelter",
+    "summary": "Follow IMD warnings, evacuate early and shelter in a strong building.",
+    "criticalSteps": [
+      "Track IMD / State Disaster Management alerts; evacuate early if ordered (coastal and low-lying areas).",
+      "Move to a cyclone shelter or strong concrete building; stay away from windows.",
+      "Keep a kit: water, dry food, torch, power bank, medicines, documents in a plastic bag.",
+      "Stay inside during the calm \"eye\"; strong winds return from the opposite direction.",
+      "After landfall, avoid fallen power lines, damaged buildings and flood water."
+    ],
+    "dos": [
+      "Switch off mains power and gas before leaving.",
+      "Call 1070 (state) or 1078 (NDMA) for disaster help."
+    ],
+    "donts": [
+      "Do not go to the beach or sea during warnings.",
+      "Do not spread unverified rumours."
+    ],
+    "tags": [
+      "cyclone",
+      "storm",
+      "hurricane",
+      "typhoon"
+    ],
+    "synonyms": [
+      "strong wind",
+      "landfall",
+      "odisha cyclone",
+      "storm surge",
+      "high wind"
+    ],
+    "hindiKannadaTerms": [
+      "chakravat",
+      "चक्रवात",
+      "toofan",
+      "तूफ़ान",
+      "chandamaruta",
+      "ಚಂಡಮಾರುತ"
+    ],
+    "source": "NDMA Cyclone Guidelines / IMD",
+    "verified": "2026-12",
+    "helpline": "1078"
+  },
+  {
+    "id": "proto-landslide",
+    "category": "weather",
+    "title": "Landslide",
+    "summary": "Move away from the slide path and watch for warning signs.",
+    "criticalSteps": [
+      "Watch for warnings: cracks in ground, tilting trees/poles, sudden muddy streams, rumbling sounds.",
+      "Move quickly away from the path of the slide, to higher stable ground at the side.",
+      "If caught, curl into a ball and protect your head.",
+      "After the slide, stay away from the area: more slides can follow. Report trapped people to 112."
+    ],
+    "dos": [
+      "During heavy rain in hills, avoid travel at night.",
+      "Follow district evacuation orders."
+    ],
+    "donts": [
+      "Do not cross a flooded stream or debris flow.",
+      "Do not return to the slide area until declared safe."
+    ],
+    "tags": [
+      "landslide",
+      "mudslide",
+      "debris flow"
+    ],
+    "synonyms": [
+      "hill collapse",
+      "land collapse",
+      "rockfall",
+      "ghat road slide"
+    ],
+    "hindiKannadaTerms": [
+      "bhooskhalan",
+      "भूस्खलन",
+      "pahad gira",
+      "bhookusita",
+      "ಭೂಕುಸಿತ",
+      "gudda kusita"
+    ],
+    "source": "NDMA Landslide Guidelines / GSI",
+    "verified": "2026-12",
+    "helpline": "112"
+  },
+  {
+    "id": "proto-tsunami",
+    "category": "weather",
+    "title": "Tsunami",
+    "summary": "Move to high ground immediately after a strong coastal earthquake or warning.",
+    "criticalSteps": [
+      "If you feel a strong earthquake near the coast, see the sea suddenly recede, or hear a roar, move inland or to high ground at once.",
+      "Go at least 30 m above sea level or 3 km inland, or to the upper floors of a strong building.",
+      "Follow INCOIS / official warnings.",
+      "Stay away from the coast for hours; several waves can come."
+    ],
+    "dos": [
+      "Go on foot if roads are jammed.",
+      "Help children and elderly first."
+    ],
+    "donts": [
+      "Do not go to the beach to watch the waves.",
+      "Do not return until officials say it is safe."
+    ],
+    "tags": [
+      "tsunami",
+      "tidal wave"
+    ],
+    "synonyms": [
+      "sea receding",
+      "giant wave",
+      "coastal earthquake"
+    ],
+    "hindiKannadaTerms": [
+      "sunami",
+      "सुनामी",
+      "samudri lehar",
+      "ಸುನಾಮಿ"
+    ],
+    "source": "NDMA Tsunami Guidelines / INCOIS",
+    "verified": "2026-12",
+    "helpline": "112"
+  },
+  {
+    "id": "proto-lightning",
+    "category": "weather",
+    "title": "Lightning & Thunderstorm",
+    "summary": "Get indoors; if stuck outside, crouch low away from tall objects.",
+    "criticalSteps": [
+      "When thunder roars, go indoors: a building or closed metal-roof vehicle.",
+      "If outdoors with no shelter, crouch low on the balls of your feet, head down, away from trees, poles and water.",
+      "Stay inside for 30 minutes after the last thunder.",
+      "A person struck by lightning is safe to touch: check breathing, call 108 and start CPR if needed."
+    ],
+    "dos": [
+      "Use the Damini lightning app for alerts.",
+      "Unplug electrical appliances."
+    ],
+    "donts": [
+      "Do not shelter under isolated trees.",
+      "Do not use landline phones or bathe during the storm."
+    ],
+    "tags": [
+      "lightning",
+      "thunderstorm",
+      "thunder"
+    ],
+    "synonyms": [
+      "lightning strike",
+      "struck by lightning",
+      "storm outside"
+    ],
+    "hindiKannadaTerms": [
+      "bijli girna",
+      "बिजली गिरना",
+      "aakashiya bijli",
+      "vajrapaat",
+      "sidilu",
+      "ಸಿಡಿಲು"
+    ],
+    "source": "NDMA Lightning Guidelines / IMD Damini",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-stampede",
+    "category": "safety",
+    "title": "Stampede & Crowd Crush",
+    "summary": "Stay on your feet and move diagonally out of the crowd surge.",
+    "criticalSteps": [
+      "Watch for danger: crowd pressure, people falling, no space to move your arms.",
+      "Keep your arms up in front of your chest like a boxer to protect your breathing space.",
+      "Move diagonally with the crowd towards the edges; do not push against the flow.",
+      "If you fall, get up immediately; if you cannot, curl on your side and protect your head."
+    ],
+    "dos": [
+      "Note exits when you arrive at crowded events.",
+      "Keep children close and agree a meeting point."
+    ],
+    "donts": [
+      "Do not stop to pick up dropped items.",
+      "Do not move towards the crush to watch."
+    ],
+    "tags": [
+      "stampede",
+      "crowd crush",
+      "crowd"
+    ],
+    "synonyms": [
+      "crowd surge",
+      "pushed in crowd",
+      "festival crowd",
+      "railway station crowd"
+    ],
+    "hindiKannadaTerms": [
+      "bhagdad",
+      "भगदड़",
+      "bheed",
+      "भीड़",
+      "nookaata",
+      "ನೂಕಾಟ",
+      "kaalthulita",
+      "ಕಾಲ್ತುಳಿತ"
+    ],
+    "source": "NDMA Crowd Management Guidelines",
+    "verified": "2026-12",
+    "helpline": "112"
+  },
+  {
+    "id": "proto-urban-flood",
+    "category": "flood",
+    "title": "Monsoon Urban Flooding",
+    "summary": "Avoid flooded roads and electrical hazards during city floods.",
+    "criticalSteps": [
+      "Move to upper floors if water enters your home; switch off the mains power.",
+      "Avoid walking or driving through flooded roads: 15 cm of moving water can knock you down, 60 cm can float a car.",
+      "Watch for open manholes and drains hidden under water.",
+      "If trapped in a car with rising water, unbuckle, open the window and get out to higher ground."
+    ],
+    "dos": [
+      "Keep phones charged and follow municipal alerts.",
+      "Drink only boiled or bottled water after floods."
+    ],
+    "donts": [
+      "Do not touch electric poles or wires in water.",
+      "Do not let children play in flood water."
+    ],
+    "tags": [
+      "urban flood",
+      "waterlogging",
+      "monsoon"
+    ],
+    "synonyms": [
+      "flooded road",
+      "water logging",
+      "heavy rain",
+      "car in water",
+      "manhole"
+    ],
+    "hindiKannadaTerms": [
+      "jal bharav",
+      "जलभराव",
+      "baarish",
+      "बारिश",
+      "male neeru",
+      "ಮಳೆ ನೀರು"
+    ],
+    "source": "NDMA Urban Flooding Guidelines",
+    "verified": "2026-12",
+    "helpline": "1078"
+  },
+  {
+    "id": "proto-heat-wave",
+    "category": "weather",
+    "title": "Heat Wave Advisory",
+    "summary": "Stay cool and hydrated during heat waves to prevent heatstroke.",
+    "criticalSteps": [
+      "Stay indoors between 12 noon and 3 pm; keep rooms shaded and ventilated.",
+      "Drink water often even if not thirsty; use ORS, lassi, lemon water or buttermilk.",
+      "Wear light, loose cotton clothes and cover your head outdoors.",
+      "Watch for heatstroke signs (confusion, hot dry skin, fainting) and call 108."
+    ],
+    "dos": [
+      "Check on elderly people, children and outdoor workers.",
+      "Never leave children or pets in parked vehicles."
+    ],
+    "donts": [
+      "Avoid alcohol, tea, coffee and heavy meals in peak heat.",
+      "Do not do strenuous work in the afternoon sun."
+    ],
+    "tags": [
+      "heat wave",
+      "heat advisory"
+    ],
+    "synonyms": [
+      "very hot",
+      "summer heat",
+      "high temperature"
+    ],
+    "hindiKannadaTerms": [
+      "loo",
+      "लू",
+      "garmi ki lehar",
+      "गर्म हवा",
+      "bisi gaali",
+      "ಬಿಸಿ ಗಾಳಿ"
+    ],
+    "source": "NDMA Heat Wave Guidelines / IMD",
+    "verified": "2026-12",
+    "helpline": "108"
+  },
+  {
+    "id": "proto-domestic-violence",
+    "category": "safety",
+    "title": "Domestic Violence & Women's Safety",
+    "summary": "Get to safety and call 112 or the women's helpline 181.",
+    "criticalSteps": [
+      "If in immediate danger, leave to a safe place and call 112.",
+      "Call 181 (Women Helpline) for counselling, shelter (One Stop Centre) and legal help; 1091 is the police women's helpline.",
+      "Keep phone, ID, money and medicines ready in case you need to leave quickly.",
+      "Use PulseTrack Stealth Mode and the Safe PIN if someone may check your phone."
+    ],
+    "dos": [
+      "Tell a trusted person a code word that means \"call police\".",
+      "Keep records/photos of injuries and messages."
+    ],
+    "donts": [
+      "Do not confront an abuser alone when they are violent.",
+      "Do not delete evidence."
+    ],
+    "tags": [
+      "domestic violence",
+      "women safety",
+      "abuse",
+      "181"
+    ],
+    "synonyms": [
+      "husband beating",
+      "harassment",
+      "abusive partner",
+      "unsafe at home",
+      "stalking",
+      "dowry"
+    ],
+    "hindiKannadaTerms": [
+      "gharelu hinsa",
+      "घरेलू हिंसा",
+      "mahila helpline",
+      "kautumbika himse",
+      "ಕೌಟುಂಬಿಕ ಹಿಂಸೆ"
+    ],
+    "source": "Ministry of Women & Child Development (181, One Stop Centres)",
+    "verified": "2026-12",
+    "helpline": "181"
+  },
+  {
+    "id": "proto-sexual-assault",
+    "category": "safety",
+    "title": "Sexual Assault: Immediate Help",
+    "summary": "Reach safety and medical care; free treatment is your right.",
+    "criticalSteps": [
+      "Go to a safe place and call 112 or 181.",
+      "Any hospital must give free first aid and treatment; you can ask for emergency contraception and HIV/STI prevention within 72 hours.",
+      "If possible, do not bathe or change clothes before the medical exam to preserve evidence.",
+      "You can file a Zero FIR at any police station regardless of where it happened."
+    ],
+    "dos": [
+      "Take a trusted person with you.",
+      "One Stop Centres (Sakhi) give medical, legal and counselling help."
+    ],
+    "donts": [
+      "Do not blame yourself.",
+      "Do not let anyone refuse treatment for lack of a police report."
+    ],
+    "tags": [
+      "sexual assault",
+      "rape",
+      "molestation"
+    ],
+    "synonyms": [
+      "assaulted",
+      "raped",
+      "groped",
+      "abused sexually"
+    ],
+    "hindiKannadaTerms": [
+      "balatkar",
+      "बलात्कार",
+      "yon utpidan",
+      "लैंगिक",
+      "atyachara",
+      "ಅತ್ಯಾಚಾರ"
+    ],
+    "source": "MoHFW Medico-legal Guidelines 2014 / MWCD",
+    "verified": "2026-12",
+    "helpline": "181"
+  },
+  {
+    "id": "proto-child-helpline",
+    "category": "safety",
+    "title": "Child in Danger, Missing or Abused",
+    "summary": "Call Childline 1098 or 112 for any child at risk.",
+    "criticalSteps": [
+      "If a child is in immediate danger, call 112.",
+      "Call 1098 (Childline, 24x7, free) for lost, abused, trafficked or working children.",
+      "For a missing child, report immediately to police; you do not need to wait 24 hours.",
+      "Stay with a lost child in a public place and keep them calm."
+    ],
+    "dos": [
+      "Note description, clothing and last seen place.",
+      "Share recent photos with police."
+    ],
+    "donts": [
+      "Do not hand a child to an unknown person claiming to be family without police.",
+      "Do not post child victims' identities online."
+    ],
+    "tags": [
+      "child helpline",
+      "missing child",
+      "child abuse",
+      "1098"
+    ],
+    "synonyms": [
+      "lost child",
+      "kidnapped",
+      "child labour",
+      "trafficking",
+      "pocso"
+    ],
+    "hindiKannadaTerms": [
+      "bachcha kho gaya",
+      "बच्चा खो गया",
+      "baal shoshan",
+      "magu kaanealla",
+      "ಮಗು ಕಾಣೆಯಾಗಿದೆ"
+    ],
+    "source": "MWCD / CHILDLINE India",
+    "verified": "2026-12",
+    "helpline": "1098"
+  },
+  {
+    "id": "proto-cyber-fraud",
+    "category": "safety",
+    "title": "Cyber Fraud & Online Scam",
+    "summary": "Call 1930 within the \"golden hour\" to freeze stolen money.",
+    "criticalSteps": [
+      "Call 1930 immediately (National Cyber Crime Helpline) or report at cybercrime.gov.in.",
+      "Call your bank to block cards, UPI and net banking.",
+      "Keep screenshots, transaction IDs and the scammer's number.",
+      "Change passwords and enable two-factor authentication."
+    ],
+    "dos": [
+      "Report within hours: banks can freeze transfers faster.",
+      "Warn family about the same scam."
+    ],
+    "donts": [
+      "Do not share OTPs, PINs or screen-sharing apps.",
+      "Do not pay \"recovery agents\" who promise to get money back."
+    ],
+    "tags": [
+      "cyber fraud",
+      "scam",
+      "online fraud",
+      "1930"
+    ],
+    "synonyms": [
+      "upi fraud",
+      "otp fraud",
+      "digital arrest",
+      "phishing",
+      "money stolen online",
+      "hacked"
+    ],
+    "hindiKannadaTerms": [
+      "dhokhadhadi",
+      "धोखाधड़ी",
+      "online thagi",
+      "ठगी",
+      "vanchane",
+      "ವಂಚನೆ"
+    ],
+    "source": "I4C, Ministry of Home Affairs (1930)",
+    "verified": "2026-12",
+    "helpline": "1930"
+  },
+  {
+    "id": "proto-mental-health",
+    "category": "safety",
+    "title": "Mental Health Crisis & Suicidal Thoughts",
+    "summary": "Stay with the person and call Tele-MANAS 14416.",
+    "criticalSteps": [
+      "If someone is in immediate danger of harming themselves, call 112 and stay with them.",
+      "Call Tele-MANAS 14416 (or 1-800-891-4416), free 24x7 counselling in many Indian languages.",
+      "Listen without judging; ask directly if they are thinking of suicide. Asking does not increase risk.",
+      "Remove access to means (medicines, pesticides, sharp objects) if safe."
+    ],
+    "dos": [
+      "Help them connect with a doctor or counsellor.",
+      "Check in again the next day."
+    ],
+    "donts": [
+      "Do not leave a person at high risk alone.",
+      "Do not promise to keep suicidal plans secret."
+    ],
+    "tags": [
+      "mental health",
+      "suicide",
+      "depression",
+      "panic attack",
+      "14416"
+    ],
+    "synonyms": [
+      "suicidal",
+      "want to die",
+      "self harm",
+      "anxiety",
+      "panic",
+      "hopeless"
+    ],
+    "hindiKannadaTerms": [
+      "aatmahatya",
+      "आत्महत्या",
+      "tanav",
+      "तनाव",
+      "aatmahatye",
+      "ಆತ್ಮಹತ್ಯೆ",
+      "manasika ottada"
+    ],
+    "source": "MoHFW Tele-MANAS / WHO",
+    "verified": "2026-12",
+    "helpline": "14416"
   }
 ]

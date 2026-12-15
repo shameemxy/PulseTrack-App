@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { Accelerometer } from 'expo-sensors';
 import * as Battery from 'expo-battery';
 import * as Location from 'expo-location';
@@ -7,10 +8,13 @@ import { useAppStore } from '../stores/useAppStore';
 import { fetchNearbyPinsRemote } from './supabase';
 import { ImpactDetector } from './impactDetector';
 import { recordMotionPeak } from './peakTracker';
+import { audioGate, MOTION_SPIKE_MS2 } from './audioGate';
 import { routeWatchdog } from './routeWatchdog';
 
-/** 25 Hz: real impact spikes last 30-100 ms, the old 200 ms interval usually missed them. */
-const ACCEL_INTERVAL_MS = 40;
+/** 50 Hz: real impact spikes last 30-100 ms, the detector's fall/crash rules need the finer timing. */
+const ACCEL_INTERVAL_MS = 20;
+/** Events delivered this much later than the fastest delivery seen are stale (the OS queued them): dropped. */
+const STALE_EVENT_MS = 400;
 /** Throttle for pushing samples into the UI store / sparkline. */
 const UI_PUSH_MS = 200;
 
@@ -22,11 +26,12 @@ export interface RoutePoint {
 
 class TelemetryService {
   private accelSubscription: { remove: () => void } | null = null;
+  private appStateSub: { remove: () => void } | null = null;
   private batteryInterval: ReturnType<typeof setInterval> | null = null;
   private pinsInterval: ReturnType<typeof setInterval> | null = null;
   private locationSubscription: { remove: () => void } | null = null;
   private isRunning = false;
-  private startedAt = 0;
+  private minClockOffsetMs = Infinity;
   private readonly impactDetector = new ImpactDetector();
   private uiMaxMotion = 0;
   private uiMaxG = 1;
@@ -59,27 +64,47 @@ class TelemetryService {
     });
   }
 
-  public async start(): Promise<void> {
-    if (this.isRunning) return;
-    this.isRunning = true;
-    this.startedAt = Date.now();
-    this.impactDetector.reset();
+  /**
+   * Accelerometer impact trigger. Started/stopped separately from the core services so the master
+   * Protection Armed switch can pause it without stopping GPS (needed by manual SOS), battery or pins.
+   */
+  public startMotion(): void {
+    if (this.accelSubscription) return;
+    this.minClockOffsetMs = Infinity;
+    this.impactDetector.startWarmup();
     this.uiMaxMotion = 0;
     this.uiMaxG = 1;
     this.lastUiPush = 0;
 
-    // 1. Accelerometer: expo-sensors reports g on both platforms, so |a| - 1 g (x 9.81) is the gravity-free
-    //    motion in m/s². (The old ">5.5 means it is m/s²" guard divided real 5 g+ impacts down to ~0.6 g and
-    //    silently discarded the strongest events.)
+    // Coming back to the foreground means the phone was just unlocked / picked up: skip the next 2.5 s.
+    this.appStateSub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') this.impactDetector.startWarmup();
+    });
+
+    // expo-sensors reports g on both platforms, so |a| - 1 g (x 9.81) is the gravity-free motion in m/s².
     Accelerometer.setUpdateInterval(ACCEL_INTERVAL_MS);
     this.accelSubscription = Accelerometer.addListener((data) => {
       const now = Date.now();
       const magnitudeG = Math.sqrt(data.x * data.x + data.y * data.y + data.z * data.z);
       const motionMs2 = Math.abs(magnitudeG - 1.0) * 9.81;
 
-      recordMotionPeak(motionMs2, now);
+      // Sensor time (seconds since boot, both platforms). Arrival time is only a fallback.
+      const sensorMs = Number.isFinite(data.timestamp) && data.timestamp > 0 ? data.timestamp * 1000 : null;
+      const tMs = sensorMs ?? now;
+      if (sensorMs !== null) {
+        // Events the OS queued while the app was suspended arrive late; they must not be judged as live motion.
+        this.minClockOffsetMs = Math.min(this.minClockOffsetMs, now - sensorMs);
+        if (now - sensorMs - this.minClockOffsetMs > STALE_EVENT_MS) {
+          this.impactDetector.startWarmup();
+          return;
+        }
+      }
 
-      // The UI shows the peak seen since the last push so a 40 ms spike is still visible at 5 Hz.
+      recordMotionPeak(motionMs2, now);
+      // A jolt to the phone itself (pick-up, set-down) makes the microphone's next second meaningless.
+      if (motionMs2 >= MOTION_SPIKE_MS2) audioGate.noteMotionSpike(now);
+
+      // The UI shows the peak seen since the last push so a 20 ms spike is still visible at 5 Hz.
       if (motionMs2 > this.uiMaxMotion) {
         this.uiMaxMotion = motionMs2;
         this.uiMaxG = magnitudeG;
@@ -91,7 +116,11 @@ class TelemetryService {
         this.uiMaxG = magnitudeG;
       }
 
-      if (now - this.startedAt < 2500) return;
+      // Second layer behind stopMotion(): never trigger while disarmed.
+      if (!useAppStore.getState().protectionArmed) {
+        this.impactDetector.reset();
+        return;
+      }
 
       const em = useEmergencyStore.getState();
       if (em.isEmergencyActive || em.abortCountdownSec !== null) {
@@ -102,13 +131,28 @@ class TelemetryService {
       const { impactThresholdMs2 } = useTelemetryStore.getState();
       const multiplier = useAppStore.getState().highSensitivity ? 0.85 : 1.0;
 
-      const res = this.impactDetector.push(motionMs2, now, impactThresholdMs2 * multiplier);
-      if (res.triggered) {
-        em.startAbortCountdown(`IMPACT_${(res.peak ?? motionMs2).toFixed(1)}MS2`, 10);
+      const res = this.impactDetector.push({ magnitudeG, tMs }, impactThresholdMs2 * multiplier);
+      if (res.triggered && res.kind) {
+        em.startAbortCountdown(`IMPACT_${res.kind.toUpperCase()}_${(res.peak ?? motionMs2).toFixed(1)}MS2`, 10);
       }
     });
+  }
 
-    // 2. Battery
+  public stopMotion(): void {
+    this.accelSubscription?.remove();
+    this.accelSubscription = null;
+    this.appStateSub?.remove();
+    this.appStateSub = null;
+    this.impactDetector.reset();
+    useTelemetryStore.getState().setTelemetryData({ impactG: 1, motionMs2: 0 });
+  }
+
+  /** Core services: battery, nearby pins and GPS (also drives the route watchdog). */
+  public async start(): Promise<void> {
+    if (this.isRunning) return;
+    this.isRunning = true;
+
+    // 1. Battery
     const readBattery = async () => {
       try {
         const level = await Battery.getBatteryLevelAsync();
@@ -124,7 +168,7 @@ class TelemetryService {
     void readBattery();
     this.batteryInterval = setInterval(() => void readBattery(), 30_000);
 
-    // 3. Nearby PulseTrack Pins
+    // 2. Nearby PulseTrack Pins
     const refreshPins = async () => {
       // The pins RPC is radius-bound to the caller's position, so it needs a fix first.
       const { coordinates, hasLocationFix } = useEmergencyStore.getState();
@@ -135,7 +179,7 @@ class TelemetryService {
     void refreshPins();
     this.pinsInterval = setInterval(() => void refreshPins(), 25_000);
 
-    // 4. Location
+    // 3. Location
     try {
       const perm = await Location.getForegroundPermissionsAsync();
       if (!perm.granted) return;
@@ -169,7 +213,7 @@ class TelemetryService {
     useEmergencyStore.getState().updateCoordinates(coords);
 
     const mode = useAppStore.getState().activeProfile;
-    if (mode === 'travel_solo' || mode === 'travel_multiple') {
+    if (mode === 'travel_solo') {
       this.routeBreadcrumbs = [
         ...this.routeBreadcrumbs.slice(-199),
         { latitude: coords.latitude, longitude: coords.longitude, timestamp: coords.timestamp },
@@ -190,8 +234,7 @@ class TelemetryService {
   }
 
   public stop(): void {
-    this.accelSubscription?.remove();
-    this.accelSubscription = null;
+    this.stopMotion();
     if (this.batteryInterval) clearInterval(this.batteryInterval);
     this.batteryInterval = null;
     if (this.pinsInterval) clearInterval(this.pinsInterval);

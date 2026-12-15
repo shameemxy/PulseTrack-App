@@ -9,7 +9,6 @@ import {
   Linking,
   Modal,
   TextInput,
-  Platform,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +19,7 @@ import { KeyboardSafe } from '../components/common/KeyboardSafe';
 import { MediaStateMachine } from '../components/emergency/MediaStateMachine';
 import { IncidentTimelineCard } from '../components/emergency/IncidentTimelineCard';
 import { ZoneMap } from '../components/safe/ZoneMap';
+import { CollapsibleCard } from '../components/protection/CollapsibleCard';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { useAppStore } from '../stores/useAppStore';
 import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
@@ -30,7 +30,7 @@ import { verifySafePin } from '../services/safePin';
 import { triggerTier2SmsFallback } from '../services/tier2_sms';
 import { supabase, fetchDispatchedHelplines, fetchContactNotifications } from '../services/supabase';
 import { dismissAndroidLockScreenCard } from '../services/lockScreenCard';
-import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../theme/design';
+import { getDesignTokens, ON_FILL, SCRIM, cardShadow, tabular, LAYOUT, MIN_TOUCH } from '../theme/design';
 import { tr } from '../i18n/translations';
 import type { ContactNotification, DeliveryChannelState, DispatchedHelpline, IncidentStatus } from '../types';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -183,7 +183,7 @@ export const VictimDashboardScreen: React.FC = () => {
       void flushOutbox(true);
     }
     resolveEmergency();
-    navigation.reset({ index: 0, routes: [{ name: 'ModeHub' }] });
+    navigation.reset({ index: 0, routes: [{ name: 'Protection' }] });
   };
 
   const handleDoubleTapCancel = () => {
@@ -223,7 +223,7 @@ export const VictimDashboardScreen: React.FC = () => {
       activateDuressSilent();
       void flushOutbox(true);
     }
-    setTimeout(() => navigation.reset({ index: 0, routes: [{ name: 'ModeHub' }] }), 1800);
+    setTimeout(() => navigation.reset({ index: 0, routes: [{ name: 'Protection' }] }), 1800);
   };
 
   const toggleStealth = () => {
@@ -256,10 +256,16 @@ export const VictimDashboardScreen: React.FC = () => {
     if (st === 'ok') return { text: 'DELIVERED', fg: t.emerald, bg: t.emeraldSoft };
     if (st === 'pending') return { text: 'SYNCING', fg: t.amber, bg: t.amberSoft };
     if (st === 'failed') return { text: 'FAILED', fg: t.crimson, bg: t.crimsonSoft };
-    if (st === 'broadcasting') return { text: 'BROADCASTING', fg: t.blue, bg: t.blueSoft };
     if (st === 'unavailable') return { text: 'UNAVAILABLE', fg: t.textMuted, bg: t.cardInner };
     return { text: 'STANDBY', fg: t.textMuted, bg: t.cardInner };
   };
+
+  const channelsOk = [delivery.cloud, delivery.sms].filter((st) => st === 'ok').length;
+  const contactsSent = contactReceipts.filter((r) => r.status === 'sent').length;
+  const alertsSummary =
+    contactReceipts.length > 0
+      ? `${channelsOk}/2 channels · ${contactsSent}/${contactReceipts.length} contacts notified`
+      : `${channelsOk}/2 channels · waiting for contact receipts`;
 
   if (showCancelled) {
     return (
@@ -337,6 +343,78 @@ export const VictimDashboardScreen: React.FC = () => {
           </View>
         ) : null}
 
+        {/* Primary controls: never more than one glance away from silencing the siren or cancelling */}
+        <View style={styles.controlRow}>
+          <Pressable
+            disabled={isStealthMode}
+            onPress={toggleSiren}
+            accessibilityRole="button"
+            accessibilityLabel={isSirenRinging ? 'Stop siren' : 'Sound siren'}
+            style={[
+              styles.controlTile,
+              { backgroundColor: isSirenRinging ? t.crimsonSoft : t.card },
+              cardShadow(t.isDark),
+              isStealthMode && styles.disabled,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={isSirenRinging ? 'volume-high' : 'volume-off'}
+              size={20}
+              color={isSirenRinging ? t.crimson : t.textPrimary}
+            />
+            <Text style={[styles.controlText, { color: isSirenRinging ? t.crimson : t.textPrimary }]} numberOfLines={1}>
+              {isSirenRinging ? 'Siren on' : 'Siren off'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={toggleStealth}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: isStealthMode }}
+            accessibilityLabel="Stealth mode"
+            style={[
+              styles.controlTile,
+              { backgroundColor: isStealthMode ? t.emeraldSoft : t.card },
+              cardShadow(t.isDark),
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={isStealthMode ? 'moon-waning-crescent' : 'weather-night'}
+              size={20}
+              color={isStealthMode ? t.emerald : t.textPrimary}
+            />
+            <Text style={[styles.controlText, { color: isStealthMode ? t.emerald : t.textPrimary }]} numberOfLines={1}>
+              {isStealthMode ? 'Stealth on' : 'Stealth off'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleDoubleTapCancel}
+            accessibilityRole="button"
+            accessibilityLabel="Mark safe. Double tap to cancel the SOS."
+            style={[styles.controlTile, { backgroundColor: t.crimsonSoft }, cardShadow(t.isDark)]}
+          >
+            <MaterialCommunityIcons name="shield-check-outline" size={20} color={t.crimson} />
+            <Text style={[styles.controlText, { color: t.crimson }]} numberOfLines={1}>
+              {tapHint ? 'Tap again' : 'Mark Safe'}
+            </Text>
+          </Pressable>
+        </View>
+        <Text style={[styles.controlHint, { color: tapHint ? t.crimson : t.textMuted }]} numberOfLines={1}>
+          {tapHint ? 'Tap Mark Safe once more to confirm Safe / Cancel' : tr(language, 'doubleTapCancel')}
+        </Text>
+
+        {cloudError ? (
+          <Pressable
+            onPress={() => void flushOutbox(true)}
+            style={[styles.errBanner, { backgroundColor: t.crimsonSoft }]}
+          >
+            <Text style={[styles.errBannerText, { color: t.crimson }]}>
+              Sync note: {cloudError} (Tap to retry now)
+            </Text>
+          </Pressable>
+        ) : null}
+
         {/* Incoming Nearby Helplines Sent by Command Center */}
         {incomingHelplines.length > 0 ? (
           <View style={[styles.card, { backgroundColor: t.emeraldSoft }]}>
@@ -365,7 +443,7 @@ export const VictimDashboardScreen: React.FC = () => {
                       onPress={() => void Linking.openURL(`tel:${h.phone}`)}
                       style={[styles.miniBtn, { backgroundColor: t.emerald }]}
                     >
-                      <MaterialCommunityIcons name="phone" size={16} color="#FFFFFF" />
+                      <MaterialCommunityIcons name="phone" size={16} color={ON_FILL} />
                     </Pressable>
                   ) : null}
                   {h.latitude && h.longitude ? (
@@ -377,7 +455,7 @@ export const VictimDashboardScreen: React.FC = () => {
                       }
                       style={[styles.miniBtn, { backgroundColor: t.blue }]}
                     >
-                      <MaterialCommunityIcons name="navigation-variant" size={16} color="#FFFFFF" />
+                      <MaterialCommunityIcons name="navigation-variant" size={16} color={ON_FILL} />
                     </Pressable>
                   ) : null}
                 </View>
@@ -389,19 +467,21 @@ export const VictimDashboardScreen: React.FC = () => {
         {/* Incident Confidence Timeline */}
         <IncidentTimelineCard />
 
-        {/* Live Delivery Receipts + Prepared SMS Fallback */}
-        <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
+        {/* Auto 10s Audio + Unlimited Extra Manual Photo & Voice Intel */}
+        <MediaStateMachine autoCaptureOnMount />
+
+        {/* Single collapsed "Alerts Sent" summary: dispatch channels + per-contact WhatsApp / SMS receipts */}
+        <CollapsibleCard
+          title="Alerts Sent"
+          subtitle={alertsSummary}
+          icon="send-check-outline"
+          tone={contactsSent > 0 || delivery.cloud === 'ok' ? 'emerald' : 'amber'}
+          defaultOpen={Boolean(cloudError)}
+        >
           <Text style={[styles.sectionTag, { color: t.textMuted }]}>DISPATCH RECEIPTS</Text>
           {[
             { label: 'Cloud Command Center', st: receiptBadge(delivery.cloud) },
             { label: 'Prepared Offline SMS Fallback', st: receiptBadge(delivery.sms) },
-            {
-              label:
-                Platform.OS === 'android'
-                  ? 'BLE Distress Beacon (Android)'
-                  : 'BLE Mesh Broadcast (Android only)',
-              st: receiptBadge(delivery.ble),
-            },
           ].map((r) => (
             <View key={r.label} style={styles.receiptRow}>
               <Text style={[styles.receiptLabel, { color: t.textPrimary }]}>{r.label}</Text>
@@ -411,39 +491,7 @@ export const VictimDashboardScreen: React.FC = () => {
             </View>
           ))}
 
-          {cloudError ? (
-            <Pressable
-              onPress={() => void flushOutbox(true)}
-              style={[styles.errBanner, { backgroundColor: t.crimsonSoft }]}
-            >
-              <Text style={[styles.errBannerText, { color: t.crimson }]}>
-                Sync note: {cloudError} (Tap to retry now)
-              </Text>
-            </Pressable>
-          ) : null}
-
-          <View style={styles.actionRow}>
-            <Pressable
-              onPress={() => void triggerTier2SmsFallback(familyLink, true)}
-              style={[styles.subAction, { backgroundColor: t.cardInner }]}
-            >
-              <MaterialCommunityIcons name="message-alert-outline" size={16} color={t.textPrimary} />
-              <Text style={[styles.subActionText, { color: t.textPrimary }]}>Send Prepared SMS</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => void handleShareLink()}
-              style={[styles.subAction, { backgroundColor: t.cardInner }]}
-            >
-              <MaterialCommunityIcons name="share-variant-outline" size={16} color={t.blue} />
-              <Text style={[styles.subActionText, { color: t.blue }]}>Share Live Link</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Honest per-contact WhatsApp / SMS receipts written by the notify-contacts Edge Function */}
-        <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
-          <Text style={[styles.sectionTag, { color: t.crimson }]}>FAMILY ALERT RECEIPTS</Text>
+          <Text style={[styles.sectionTag, styles.sectionGap, { color: t.crimson }]}>FAMILY ALERT RECEIPTS</Text>
           {contactReceipts.length === 0 ? (
             <Text style={[styles.receiptLabel, { color: t.textSecondary, marginTop: 8 }]}>
               Waiting for the server to notify your emergency contacts…
@@ -476,10 +524,25 @@ export const VictimDashboardScreen: React.FC = () => {
               );
             })
           )}
-        </View>
 
-        {/* Auto 10s Audio + Unlimited Extra Manual Photo & Voice Intel */}
-        <MediaStateMachine autoCaptureOnMount />
+          <View style={styles.actionRow}>
+            <Pressable
+              onPress={() => void triggerTier2SmsFallback(familyLink, true)}
+              style={[styles.subAction, { backgroundColor: t.cardInner }]}
+            >
+              <MaterialCommunityIcons name="message-alert-outline" size={16} color={t.textPrimary} />
+              <Text style={[styles.subActionText, { color: t.textPrimary }]}>Send Prepared SMS</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => void handleShareLink()}
+              style={[styles.subAction, { backgroundColor: t.cardInner }]}
+            >
+              <MaterialCommunityIcons name="share-variant-outline" size={16} color={t.blue} />
+              <Text style={[styles.subActionText, { color: t.blue }]}>Share Live Link</Text>
+            </Pressable>
+          </View>
+        </CollapsibleCard>
 
         {/* Rescuer Info Card */}
         <View style={[styles.card, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
@@ -522,64 +585,14 @@ export const VictimDashboardScreen: React.FC = () => {
           ) : null}
         </View>
 
-        {/* Stealth + 3000Hz Siren Controls */}
-        <View style={styles.actionRow}>
-          <Pressable
-            onPress={toggleStealth}
-            style={[
-              styles.controlCard,
-              { backgroundColor: isStealthMode ? t.emeraldSoft : t.card },
-              cardShadow(t.isDark),
-            ]}
-          >
-            <MaterialCommunityIcons
-              name="weather-night"
-              size={20}
-              color={isStealthMode ? t.emerald : t.textPrimary}
-            />
-            <Text style={[styles.controlText, { color: isStealthMode ? t.emerald : t.textPrimary }]}>
-              {isStealthMode ? 'Stealth ON' : 'Stealth OFF'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            disabled={isStealthMode}
-            onPress={toggleSiren}
-            style={[
-              styles.controlCard,
-              { backgroundColor: isSirenRinging ? t.crimsonSoft : t.card },
-              cardShadow(t.isDark),
-              isStealthMode && { opacity: 0.4 },
-            ]}
-          >
-            <MaterialCommunityIcons
-              name={isSirenRinging ? 'volume-high' : 'volume-off'}
-              size={20}
-              color={isSirenRinging ? t.crimson : t.textPrimary}
-            />
-            <Text style={[styles.controlText, { color: isSirenRinging ? t.crimson : t.textPrimary }]}>
-              {isSirenRinging ? 'Siren Ringing' : 'Siren Muted'}
-            </Text>
-          </Pressable>
-        </View>
-
         {/* Live Map */}
         <ZoneMap height={180} showNearbyPins />
 
-        {/* Double-Tap to Cancel / Mark Safe */}
-        <Pressable
-          onPress={handleDoubleTapCancel}
-          style={[styles.cancelBtn, { backgroundColor: t.crimsonSoft }]}
-        >
-          <Text style={[styles.cancelText, { color: t.crimson }]}>
-            {tapHint ? 'Tap once more to confirm Safe / Cancel' : tr(language, 'doubleTapCancel')}
-          </Text>
-        </Pressable>
       </ScrollView>
 
       {/* Optional Duress PIN Cancel Dialog */}
       <Modal visible={duressModalOpen} transparent animationType="fade">
-        <KeyboardSafe style={styles.modalBackdrop}>
+        <KeyboardSafe style={[styles.modalBackdrop, { backgroundColor: SCRIM }]}>
           <View style={[styles.modalCard, { backgroundColor: t.card }, cardShadow(t.isDark)]}>
             <Text style={[styles.modalTitle, { color: t.textPrimary }]}>Confirm Cancellation</Text>
             <Text style={[styles.modalSub, { color: t.textSecondary }]}>
@@ -624,28 +637,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
+    paddingHorizontal: LAYOUT.screenPad,
     paddingVertical: 12,
   },
   beaconTag: { fontSize: 10, fontWeight: '800', letterSpacing: 1.1 },
   alertTitle: { fontSize: 20, fontWeight: '800', marginTop: 2 },
   metaChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
   metaText: { fontSize: 11, fontWeight: '700' },
-  body: { paddingHorizontal: 18, paddingBottom: 40, gap: 14 },
+  body: { paddingHorizontal: LAYOUT.screenPad, paddingBottom: 40, gap: LAYOUT.gap },
   ackBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    borderRadius: 22,
-    padding: 16,
+    borderRadius: LAYOUT.cardRadius,
+    padding: LAYOUT.cardPad,
   },
   ackTitle: { fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
   ackSub: { fontSize: 12, lineHeight: 17, marginTop: 3 },
-  card: { borderRadius: 24, padding: 18 },
+  card: { borderRadius: LAYOUT.cardRadius, padding: LAYOUT.cardPad },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardTitle: { fontSize: 15, fontWeight: '700' },
-  sectionTag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.9, marginBottom: 8 },
+  sectionTag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6, marginBottom: 8 },
+  sectionGap: { marginTop: 14 },
   bloodPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   bloodText: { fontSize: 12, fontWeight: '800' },
   victimName: { fontSize: 18, fontWeight: '700', marginTop: 4 },
@@ -674,7 +688,7 @@ const styles = StyleSheet.create({
   helpMeta: { fontSize: 11, marginTop: 2 },
   helpMsg: { fontSize: 12, marginTop: 4, lineHeight: 17 },
   helpBtns: { flexDirection: 'row', gap: 6 },
-  miniBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  miniBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   receiptRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -689,7 +703,7 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   subAction: {
     flex: 1,
-    minHeight: 44,
+    minHeight: MIN_TOUCH,
     borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -697,32 +711,26 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   subActionText: { fontSize: 13, fontWeight: '700' },
-  controlCard: {
+  controlRow: { flexDirection: 'row', gap: 8 },
+  controlTile: {
     flex: 1,
-    minHeight: 56,
-    borderRadius: 20,
-    flexDirection: 'row',
+    minHeight: 64,
+    borderRadius: LAYOUT.compactRadius,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 4,
+    paddingHorizontal: 6,
   },
   controlText: { fontSize: 13, fontWeight: '700' },
-  cancelBtn: {
-    minHeight: MIN_TOUCH + 8,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  cancelText: { fontSize: 15, fontWeight: '800' },
+  controlHint: { fontSize: 12, textAlign: 'center', marginTop: -4 },
+  disabled: { opacity: 0.4 },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
-  modalCard: { width: '100%', maxWidth: 340, borderRadius: 24, padding: 22 },
+  modalCard: { width: '100%', maxWidth: 340, borderRadius: LAYOUT.cardRadius, padding: 20 },
   modalTitle: { fontSize: 18, fontWeight: '700' },
   modalSub: { fontSize: 13, lineHeight: 18, marginTop: 6 },
   pinBox: {

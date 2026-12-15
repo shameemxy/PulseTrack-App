@@ -27,16 +27,10 @@ const MODES: ModeOption[] = [
     desc: 'Route track, high sensitivity',
   },
   {
-    key: 'travel_multiple',
-    label: 'Travel - Group',
-    icon: 'account-group',
-    desc: 'Group mesh awareness',
-  },
-  {
     key: 'disaster',
     label: 'Disaster',
     icon: 'alert-decagram',
-    desc: 'Max sensitivity, mesh relay',
+    desc: 'Max sensitivity, live pins',
   },
 ];
 

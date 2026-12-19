@@ -21,6 +21,7 @@ import { AbortCountdownModal } from '../components/emergency/AbortCountdownModal
 import { useAppStore } from '../stores/useAppStore';
 import { useProfileStore } from '../stores/useProfileStore';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
+import { setCountdownDispatchHandler } from '../services/countdownController';
 import { getDesignTokens, OLED_TOKENS } from '../theme/design';
 
 export type RootStackParamList = {
@@ -42,6 +43,11 @@ export type RootStackParamList = {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navRef = createNavigationContainerRef<RootStackParamList>();
+
+// The countdown controller (services/countdownController.ts) dispatches the SOS; once it has, go to the SOS screen.
+setCountdownDispatchHandler(() => {
+  if (navRef.isReady()) navRef.navigate('VictimDashboard');
+});
 const HYDRATION_TIMEOUT_MS = 3000;
 
 export const RootNavigator: React.FC = () => {
@@ -136,13 +142,7 @@ export const RootNavigator: React.FC = () => {
       </NavigationContainer>
 
       {/* Global 10s / 15s Abort Countdown Modal */}
-      <AbortCountdownModal
-        onDispatched={() => {
-          if (navRef.isReady()) {
-            navRef.navigate('VictimDashboard');
-          }
-        }}
-      />
+      <AbortCountdownModal />
 
       {/* OLED Stealth Blackout Veil (Double-Tap anywhere to wake screen) */}
       {isStealthMode ? (

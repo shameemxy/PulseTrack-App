@@ -30,6 +30,13 @@ class TelemetryService {
   private batteryInterval: ReturnType<typeof setInterval> | null = null;
   private pinsInterval: ReturnType<typeof setInterval> | null = null;
   private locationSubscription: { remove: () => void } | null = null;
+  /** True once location permission is granted and the watch should be (re)opened when its options change. */
+  private locationWanted = false;
+  /** Armed Route Watchdog: GPS runs at navigation grade, every 2 s, with no distance filter. */
+  private navigationGps = false;
+  /** Guards a watch that finished opening after it was superseded or after stop(). */
+  private locationWatchToken = 0;
+  private watchdogUnsub: (() => void) | null = null;
   private isRunning = false;
   private minClockOffsetMs = Infinity;
   private readonly impactDetector = new ImpactDetector();
@@ -189,16 +196,43 @@ class TelemetryService {
       });
       this.recordLocation(initialLoc);
 
-      this.locationSubscription = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.Balanced,
-          timeInterval: 5_000,
-          distanceInterval: 8,
-        },
-        (loc) => this.recordLocation(loc)
-      );
+      this.locationWanted = true;
+      await this.openLocationWatch();
+      // Navigation-grade GPS only while a route is armed (battery), Balanced otherwise.
+      this.watchdogUnsub?.();
+      this.watchdogUnsub = routeWatchdog.subscribe((st) => this.setNavigationGps(st.armed));
     } catch (e) {
       console.warn('[PulseTrack Telemetry] Location unavailable:', e);
+    }
+  }
+
+  /**
+   * (Re)opens the GPS watch with the options for the current mode. Armed watchdog: BestForNavigation, no
+   * distance filter, 2 s (a 25 m limit needs fixes while standing still and a quick second confirming fix).
+   * Otherwise Balanced / 5 s / 8 m. A newer call supersedes an older one still opening.
+   */
+  private async openLocationWatch(): Promise<void> {
+    const token = ++this.locationWatchToken;
+    const nav = this.navigationGps;
+    const sub = await Location.watchPositionAsync(
+      nav
+        ? { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 2_000, distanceInterval: 0 }
+        : { accuracy: Location.Accuracy.Balanced, timeInterval: 5_000, distanceInterval: 8 },
+      (loc) => this.recordLocation(loc)
+    );
+    if (token !== this.locationWatchToken || !this.isRunning) {
+      sub.remove();
+      return;
+    }
+    this.locationSubscription?.remove();
+    this.locationSubscription = sub;
+  }
+
+  private setNavigationGps(enabled: boolean): void {
+    if (this.navigationGps === enabled) return;
+    this.navigationGps = enabled;
+    if (this.locationWanted && this.isRunning) {
+      void this.openLocationWatch().catch((e) => console.warn('[PulseTrack Telemetry] GPS mode switch failed:', e));
     }
   }
 
@@ -239,6 +273,11 @@ class TelemetryService {
     this.batteryInterval = null;
     if (this.pinsInterval) clearInterval(this.pinsInterval);
     this.pinsInterval = null;
+    this.locationWatchToken++;
+    this.locationWanted = false;
+    this.navigationGps = false;
+    this.watchdogUnsub?.();
+    this.watchdogUnsub = null;
     this.locationSubscription?.remove();
     this.locationSubscription = null;
     this.isRunning = false;

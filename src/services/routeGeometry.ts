@@ -129,6 +129,37 @@ export const DEFAULT_WATCHDOG_OPTIONS: WatchdogOptions = {
   realertAfterMs: 10 * 60 * 1000,
 };
 
+/**
+ * Every threshold derives from the one the user sets (Sensor Thresholds, 20-500 m):
+ *  - re-arm at 0.5x the limit,
+ *  - GPS accuracy gate min(75, max(15, 0.5x limit)), so a 25 m test is not judged on a +/-75 m fix,
+ *  - 3 confirming fixes below 100 m (a short limit is easier to cross by GPS noise), otherwise 2.
+ */
+export function watchdogOptionsFor(deviationM: number): WatchdogOptions {
+  const limit = Math.max(1, deviationM);
+  return {
+    deviationM: limit,
+    hysteresisM: limit * 0.5,
+    maxAccuracyM: Math.min(75, Math.max(15, limit * 0.5)),
+    confirmFixes: limit < 100 ? 3 : 2,
+    realertAfterMs: DEFAULT_WATCHDOG_OPTIONS.realertAfterMs,
+  };
+}
+
+/**
+ * Thins a long road geometry to at most `maxPoints` for payloads (incident row, live share, map). Always keeps
+ * the first and last point. Detection must use the FULL geometry: a straight chord between thinned points can
+ * miss the real road by more than a 30 m limit.
+ */
+export function reduceRoute(route: LatLngPoint[], maxPoints = 80): LatLngPoint[] {
+  if (route.length <= maxPoints || maxPoints < 2) return route;
+  const out: LatLngPoint[] = [];
+  const stride = (route.length - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints - 1; i++) out.push(route[Math.round(i * stride)]);
+  out.push(route[route.length - 1]);
+  return out;
+}
+
 export interface WatchdogFix {
   latitude: number;
   longitude: number;
@@ -136,30 +167,51 @@ export interface WatchdogFix {
   timestamp: number;
 }
 
-export type WatchdogEvent = 'none' | 'ignored_accuracy' | 'deviation' | 'recovered' | 'disarmed';
+export type WatchdogEvent =
+  | 'none'
+  | 'ignored_accuracy'
+  | 'approaching'
+  | 'armed_on_route'
+  | 'deviation'
+  | 'recovered'
+  | 'disarmed';
 
 export interface WatchdogResult {
   event: WatchdogEvent;
-  state: 'disarmed' | 'armed' | 'alerted';
+  state: 'disarmed' | 'approaching' | 'armed' | 'alerted';
   distanceM: number;
   offRouteStreak: number;
   segmentIndex: number;
 }
 
 export class RouteWatchdogMachine {
-  private state: 'armed' | 'alerted' = 'armed';
+  private state: 'approaching' | 'armed' | 'alerted' = 'armed';
   private streak = 0;
   private alertedAt = 0;
-  readonly options: WatchdogOptions;
+  options: WatchdogOptions;
 
   constructor(options: Partial<WatchdogOptions> = {}) {
     this.options = { ...DEFAULT_WATCHDOG_OPTIONS, ...options };
   }
 
-  reset(): void {
-    this.state = 'armed';
+  /**
+   * `approaching`: the person has not reached the road yet (OSRM snaps the start to the nearest road, so a trip
+   * can begin tens of metres away from it). No alert is possible until a fix lands inside the limit.
+   */
+  reset(approaching = false): void {
+    this.state = approaching ? 'approaching' : 'armed';
     this.streak = 0;
     this.alertedAt = 0;
+  }
+
+  /** Use new thresholds from now on (the user changed the limit while armed). */
+  configure(options: Partial<WatchdogOptions>): void {
+    this.options = { ...this.options, ...options };
+  }
+
+  /** Skips the approaching phase (demo drift injects a point without walking to the road first). */
+  markArmed(): void {
+    if (this.state === 'approaching') this.state = 'armed';
   }
 
   /** The alert could not be shown (cooldown / SOS already active): retry on the next off-route fix. */
@@ -177,6 +229,15 @@ export class RouteWatchdogMachine {
 
     if (fix.accuracy != null && fix.accuracy > this.options.maxAccuracyM) {
       return { event: 'ignored_accuracy', state: this.state, offRouteStreak: this.streak, ...base };
+    }
+
+    if (this.state === 'approaching') {
+      if (hit.meters <= this.options.deviationM) {
+        this.state = 'armed';
+        this.streak = 0;
+        return { event: 'armed_on_route', state: this.state, offRouteStreak: 0, ...base };
+      }
+      return { event: 'approaching', state: this.state, offRouteStreak: 0, ...base };
     }
 
     if (this.state === 'alerted') {

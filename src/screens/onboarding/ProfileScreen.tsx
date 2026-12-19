@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useProfileStore, normalizePhone } from '../../stores/useProfileStore';
+import { useProfileStore, normalizePhone, parseAge } from '../../stores/useProfileStore';
 import { useAppStore } from '../../stores/useAppStore';
 import { BLOOD_GROUPS, type BloodGroup } from '../../types';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
@@ -27,6 +27,7 @@ export const ProfileScreen: React.FC = () => {
 
   const storedPhone = useProfileStore((s) => s.phoneNumber);
   const storedName = useProfileStore((s) => s.fullName);
+  const storedAge = useProfileStore((s) => s.age);
   const storedBlood = useProfileStore((s) => s.bloodGroup);
   const storedPlace = useProfileStore((s) => s.nativePlace);
   const storedNotes = useProfileStore((s) => s.medicalNotes);
@@ -34,6 +35,8 @@ export const ProfileScreen: React.FC = () => {
 
   const [phoneNumber, setPhoneNumber] = useState(storedPhone || '+91 ');
   const [fullName, setFullName] = useState(storedName);
+  const [ageText, setAgeText] = useState(storedAge === null ? '' : String(storedAge));
+  const [ageError, setAgeError] = useState<string | null>(null);
   const [bloodGroup, setBloodGroup] = useState<BloodGroup | null>(storedBlood);
   const [nativePlace, setNativePlace] = useState(storedPlace);
   const [medicalNotes, setMedicalNotes] = useState(storedNotes);
@@ -45,10 +48,16 @@ export const ProfileScreen: React.FC = () => {
       setError('Enter a valid phone number with country code (e.g. +91 9876543210).');
       return;
     }
+    const age = parseAge(ageText);
+    if (age === undefined) {
+      setAgeError('Age must be a whole number from 0 to 120, or leave it empty.');
+      return;
+    }
     setError(null);
     setProfile({
       phoneNumber: cleanPhone,
       fullName: fullName.trim(),
+      age,
       bloodGroup,
       nativePlace: nativePlace.trim(),
       medicalNotes: medicalNotes.trim(),
@@ -92,6 +101,21 @@ export const ProfileScreen: React.FC = () => {
               autoCapitalize="words"
               style={[styles.input, { backgroundColor: t.cardInner, color: t.textPrimary }]}
             />
+
+            <Text style={[styles.label, { color: t.textMuted, marginTop: 14 }]}>AGE (OPTIONAL)</Text>
+            <TextInput
+              value={ageText}
+              onChangeText={(v) => {
+                setAgeText(v.replace(/[^0-9]/g, '').slice(0, 3));
+                setAgeError(null);
+              }}
+              placeholder="e.g. 34"
+              placeholderTextColor={t.textMuted}
+              keyboardType="number-pad"
+              maxLength={3}
+              style={[styles.input, tabular, { backgroundColor: t.cardInner, color: t.textPrimary }]}
+            />
+            {ageError ? <Text style={[styles.errText, { color: t.crimson }]}>{ageError}</Text> : null}
 
             <Text style={[styles.label, { color: t.textMuted, marginTop: 14 }]}>NATIVE PLACE / CITY</Text>
             <TextInput

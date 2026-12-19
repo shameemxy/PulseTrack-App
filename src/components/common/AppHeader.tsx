@@ -13,6 +13,7 @@ import {
   stopLiveShare,
   composeShareMessage,
 } from '../../services/liveShareService';
+import { hasSeenShareNotice, markShareNoticeSeen, SHARE_PRIVACY_NOTICE } from '../../services/shareMessage';
 import { getDesignTokens, pillShadow, tabular, MIN_TOUCH } from '../../theme/design';
 import { tr } from '../../i18n/translations';
 import { HamburgerMenuModal } from './HamburgerMenuModal';
@@ -88,6 +89,17 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         { text: 'Cancel', style: 'cancel' },
       ]);
       return;
+    }
+    // One-line privacy notice before the very first share: the message (unlike the 12 h link) stays in the chat.
+    if (!(await hasSeenShareNotice())) {
+      const proceed = await new Promise<boolean>((resolve) => {
+        Alert.alert('Before you share', SHARE_PRIVACY_NOTICE, [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Share', onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) });
+      });
+      if (!proceed) return;
+      void markShareNoticeSeen();
     }
     setShareBusy(true);
     try {

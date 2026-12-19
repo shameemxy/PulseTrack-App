@@ -70,6 +70,8 @@ interface EmergencyState {
   /** Returns false when the countdown could not start (SOS active, already counting, or cooldown). */
   startAbortCountdown: (reason: string, seconds?: number, bypassCooldown?: boolean) => boolean;
   tickAbortCountdown: () => number | null;
+  /** Gives the running countdown a fresh window on the SAME pre-alert (resume after a long background gap). */
+  restartAbortCountdown: (seconds?: number, detail?: string) => void;
   cancelAbortCountdown: () => void;
   /** Countdown reached zero: close it for dispatch while keeping the trigger-time sensor peaks. */
   completeAbortCountdown: () => void;
@@ -183,7 +185,7 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
     });
     // Dead-man's switch: register the locked pre-alert now, so a smashed/dead phone still alerts contacts.
     void import('../services/pendingIncident')
-      .then((m) => m.beginPending(pendingIncidentId, reason, seconds))
+      .then((m) => m.beginPending(pendingIncidentId, reason))
       .catch((err) => console.warn('[pendingIncident] begin failed:', err));
     return true;
   },
@@ -198,6 +200,24 @@ export const useEmergencyStore = create<EmergencyState>((set, get) => ({
         : Math.max(0, Math.ceil((countdownDeadlineAt - Date.now()) / 1000));
     if (next !== cur) set({ abortCountdownSec: next });
     return next;
+  },
+
+  restartAbortCountdown: (seconds = 10, detail) => {
+    const state = get();
+    if (state.abortCountdownSec === null) return;
+    set({
+      abortCountdownSec: seconds,
+      countdownDeadlineAt: Date.now() + seconds * 1000,
+      timeline: [
+        ...state.timeline,
+        makeEvent({
+          label: 'Countdown restarted',
+          detail: detail ?? `${seconds}s confirmation window restarted`,
+          source: 'sensor',
+          status: 'warn',
+        }),
+      ],
+    });
   },
 
   cancelAbortCountdown: () => {

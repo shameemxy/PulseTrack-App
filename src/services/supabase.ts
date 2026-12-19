@@ -129,7 +129,7 @@ export type IncidentPublicInsert = Pick<
 
 export type IncidentPrivateInsert = Pick<
   IncidentPrivate,
-  'victim_name' | 'victim_phone' | 'blood_group' | 'native_place' | 'medical_notes' | 'ice_contacts'
+  'victim_name' | 'victim_phone' | 'age' | 'blood_group' | 'native_place' | 'medical_notes' | 'ice_contacts'
 >;
 
 export interface FamilyLinkInsert {
@@ -249,6 +249,32 @@ export async function abortIncidentRemote(incidentId: string): Promise<WriteResu
     return { kind: 'permanent', message: result?.code ?? 'abort_my_incident failed' };
   } catch (err) {
     return classifyError(err as ErrorLike);
+  }
+}
+
+export type IncidentRemoteStatus =
+  | { kind: 'found'; status: string; deviceLost: boolean }
+  | { kind: 'missing' }
+  | { kind: 'error'; message: string };
+
+/**
+ * What the server currently says about one of this phone's own incidents (RLS lets the owner read it). Used when
+ * the app returns after a long background gap, to learn whether the dead-man's switch already promoted the alert.
+ */
+export async function fetchIncidentStatusRemote(incidentId: string): Promise<IncidentRemoteStatus> {
+  if (!isBackendConfigured) return { kind: 'error', message: 'Backend not configured' };
+  try {
+    await ensureSession();
+    const { data, error } = await supabase
+      .from('incidents_public')
+      .select('status, device_lost')
+      .eq('id', incidentId)
+      .maybeSingle();
+    if (error) return { kind: 'error', message: error.message };
+    if (!data) return { kind: 'missing' };
+    return { kind: 'found', status: String(data.status), deviceLost: data.device_lost === true };
+  } catch (err) {
+    return { kind: 'error', message: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -384,6 +410,7 @@ export async function fetchDispatchedHelplines(incidentId: string): Promise<Disp
 export interface ProfileSyncPayload {
   phoneNumber: string;
   fullName: string;
+  age: number | null;
   bloodGroup: string | null;
   nativePlace: string | null;
   medicalNotes: string | null;
@@ -400,6 +427,7 @@ export async function syncProfileRemote(payload: ProfileSyncPayload): Promise<Wr
         user_id: uid,
         phone: payload.phoneNumber || null,
         full_name: payload.fullName,
+        age: payload.age,
         blood_group: payload.bloodGroup,
         native_place: payload.nativePlace,
         medical_notes: payload.medicalNotes,

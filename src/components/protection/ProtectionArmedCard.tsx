@@ -109,6 +109,15 @@ export const ProtectionArmedCard: React.FC = () => {
         {/* Expandable ALL READY diagnostics row (merged in; no second shield card). */}
         <ProtectionHealthCard />
 
+        {armed ? (
+          <View style={styles.noteRow}>
+            <MaterialCommunityIcons name="information-outline" size={14} color={t.textMuted} />
+            <Text style={[styles.noteText, { color: t.textMuted }]}>
+              Detection pauses when PulseTrack is in the background
+            </Text>
+          </View>
+        ) : null}
+
         {/* Inline live telemetry (MOTION PEAK · AUDIO PEAK) so it stays above the fold. */}
         <TelemetryStrip />
       </View>
@@ -160,6 +169,8 @@ const styles = StyleSheet.create({
   },
   eyebrow: { ...TYPE.eyebrow },
   title: { ...TYPE.cardTitle, fontSize: 17, marginTop: 2 },
+  noteRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  noteText: { ...TYPE.sub, flex: 1 },
   sub: { fontSize: 12, fontWeight: '400', lineHeight: 16, marginTop: 1 },
   action: { minHeight: 36, paddingHorizontal: 16, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   actionText: { fontSize: 13, fontWeight: '600' },

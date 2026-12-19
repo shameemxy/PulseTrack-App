@@ -12,12 +12,25 @@ export function normalizePhone(input: string): string | null {
   return /^\+?[0-9]{5,15}$/.test(cleaned) ? cleaned : null;
 }
 
+export const AGE_MIN = 0;
+export const AGE_MAX = 120;
+
+/** '' -> null (optional). A whole number 0-120 -> that number. Anything else -> undefined (invalid). */
+export function parseAge(input: string): number | null | undefined {
+  const s = input.trim();
+  if (s === '') return null;
+  if (!/^\d{1,3}$/.test(s)) return undefined;
+  const n = Number(s);
+  return n >= AGE_MIN && n <= AGE_MAX ? n : undefined;
+}
+
 export type ContactInput = { name: string; relationship: string; phone: string };
 export type ContactResult = { ok: true; contact: EmergencyContact } | { ok: false; error: string };
 
 interface ProfileState {
   phoneNumber: string;
   fullName: string;
+  age: number | null;
   bloodGroup: BloodGroup | null;
   nativePlace: string;
   medicalNotes: string;
@@ -32,7 +45,7 @@ interface ProfileState {
 
   setProfile: (
     patch: Partial<
-      Pick<ProfileState, 'phoneNumber' | 'fullName' | 'bloodGroup' | 'nativePlace' | 'medicalNotes'>
+      Pick<ProfileState, 'phoneNumber' | 'fullName' | 'age' | 'bloodGroup' | 'nativePlace' | 'medicalNotes'>
     >
   ) => void;
   addContact: (input: ContactInput) => ContactResult;
@@ -63,6 +76,7 @@ export const useProfileStore = create<ProfileState>()(
     (set, get) => ({
       phoneNumber: '',
       fullName: '',
+      age: null,
       bloodGroup: null,
       nativePlace: '',
       medicalNotes: '',
@@ -76,6 +90,7 @@ export const useProfileStore = create<ProfileState>()(
       setProfile: (patch) =>
         set((state) => ({
           ...patch,
+          age: patch.age === undefined ? state.age : patch.age === null ? null : Math.min(AGE_MAX, Math.max(AGE_MIN, Math.round(patch.age))),
           phoneNumber: (patch.phoneNumber ?? state.phoneNumber).slice(0, 24),
           fullName: (patch.fullName ?? state.fullName).slice(0, 80),
           nativePlace: (patch.nativePlace ?? state.nativePlace).slice(0, 80),
@@ -136,6 +151,7 @@ export const useProfileStore = create<ProfileState>()(
       partialize: (state) => ({
         phoneNumber: state.phoneNumber,
         fullName: state.fullName,
+        age: state.age,
         bloodGroup: state.bloodGroup,
         nativePlace: state.nativePlace,
         medicalNotes: state.medicalNotes,

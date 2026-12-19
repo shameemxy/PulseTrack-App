@@ -2,11 +2,14 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollapsibleCard } from './CollapsibleCard';
-import { useTelemetryStore } from '../../stores/useTelemetryStore';
+import { useTelemetryStore, ROUTE_DEVIATION_MIN_M, ROUTE_DEVIATION_MAX_M } from '../../stores/useTelemetryStore';
 import { useAppStore } from '../../stores/useAppStore';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { getDesignTokens, tabular, MIN_TOUCH } from '../../theme/design';
 import { tr } from '../../i18n/translations';
+
+/** Fine steps for the short limits used in field tests (20-100 m), 50 m steps above. */
+const routeStep = (m: number): number => (m < 50 ? 5 : m < 100 ? 10 : 50);
 
 const STEP_BTN = 34;
 const STEP_HIT = (MIN_TOUCH - STEP_BTN) / 2;
@@ -18,9 +21,11 @@ export const SensorThresholdsCard: React.FC = () => {
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
   const impactThresholdMs2 = useTelemetryStore((s) => s.impactThresholdMs2);
   const noiseThresholdDb = useTelemetryStore((s) => s.noiseThresholdDb);
+  const routeDeviationM = useTelemetryStore((s) => s.routeDeviationM);
   const isThresholdLocked = useTelemetryStore((s) => s.isThresholdLocked);
   const setImpactThresholdMs2 = useTelemetryStore((s) => s.setImpactThresholdMs2);
   const setNoiseThreshold = useTelemetryStore((s) => s.setNoiseThreshold);
+  const setRouteDeviationM = useTelemetryStore((s) => s.setRouteDeviationM);
   const toggleThresholdLock = useTelemetryStore((s) => s.toggleThresholdLock);
   const t = getDesignTokens(theme, isStealthMode);
 
@@ -62,7 +67,7 @@ export const SensorThresholdsCard: React.FC = () => {
   return (
     <CollapsibleCard
       title={tr(language, 'thresholdSettings')}
-      subtitle={`Motion ${impactThresholdMs2} m/s² · Audio ${noiseThresholdDb} dB`}
+      subtitle={`Motion ${impactThresholdMs2} m/s² · Audio ${noiseThresholdDb} dB · Route ${routeDeviationM} m`}
       icon="tune-variant"
       right={
         <Pressable
@@ -94,6 +99,13 @@ export const SensorThresholdsCard: React.FC = () => {
           'dB',
           () => setNoiseThreshold(noiseThresholdDb - 5),
           () => setNoiseThreshold(noiseThresholdDb + 5)
+        )}
+        {stepper(
+          tr(language, 'routeTrigger').toUpperCase(),
+          routeDeviationM,
+          'm',
+          () => setRouteDeviationM(Math.max(ROUTE_DEVIATION_MIN_M, routeDeviationM - routeStep(routeDeviationM - 1))),
+          () => setRouteDeviationM(Math.min(ROUTE_DEVIATION_MAX_M, routeDeviationM + routeStep(routeDeviationM)))
         )}
       </View>
     </CollapsibleCard>

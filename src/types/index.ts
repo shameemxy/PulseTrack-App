@@ -137,6 +137,7 @@ export interface IncidentPrivate {
   user_id: string;
   victim_name: string;
   victim_phone: string | null;
+  age: number | null;
   blood_group: string | null;
   native_place: string | null;
   medical_notes: string | null;

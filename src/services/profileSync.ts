@@ -16,6 +16,7 @@ export async function syncProfileIfNeeded(): Promise<'synced' | 'skipped' | 'ret
     const result = await syncProfileRemote({
       phoneNumber: s.phoneNumber.trim(),
       fullName: s.fullName.trim(),
+      age: s.age,
       bloodGroup: s.bloodGroup,
       nativePlace: s.nativePlace.trim() || null,
       medicalNotes: s.medicalNotes.trim() || null,

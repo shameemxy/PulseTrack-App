@@ -2,25 +2,12 @@ import { Platform } from 'react-native';
 import * as SMS from 'expo-sms';
 import { env } from '../config/env';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
-import { useProfileStore, NAME_NOT_PROVIDED } from '../stores/useProfileStore';
-import { useTelemetryStore } from '../stores/useTelemetryStore';
+import { useProfileStore } from '../stores/useProfileStore';
+import { buildShareMessage } from './shareMessage';
 import { hasNativeSmsPermission, isNativeSmsAvailable, sendDirectSms } from '../../modules/pulsetrack-sms';
 
 export function compileCompressedSmsPayload(familyLink?: string | null): string {
-  const { coordinates, hasLocationFix } = useEmergencyStore.getState();
-  const { fullName, phoneNumber, bloodGroup } = useProfileStore.getState();
-  const { batteryLevel } = useTelemetryStore.getState();
-
-  const loc = hasLocationFix
-    ? `${coordinates.latitude.toFixed(5)},${coordinates.longitude.toFixed(5)}`
-    : 'GPS_PENDING';
-  const batt = batteryLevel !== null ? `${batteryLevel}%` : 'BATT?';
-  const name = fullName.trim() || NAME_NOT_PROVIDED;
-  const ph = phoneNumber.trim() ? ` (${phoneNumber.trim()})` : '';
-  const bg = bloodGroup ? `|Blood:${bloodGroup}` : '';
-  const linkPart = familyLink ? `\nTrack live: ${familyLink}` : '';
-
-  return `SOS|${loc}|${batt}|${name}${ph}${bg}${linkPart}`;
+  return buildShareMessage('sms', familyLink ?? null);
 }
 
 export async function triggerTier2SmsFallback(

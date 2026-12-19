@@ -10,6 +10,7 @@ import { useAppStore } from '../stores/useAppStore';
 import { useEmergencyStore } from '../stores/useEmergencyStore';
 import { useProfileStore } from '../stores/useProfileStore';
 import { useTelemetryStore } from '../stores/useTelemetryStore';
+import { buildShareMessage } from './shareMessage';
 
 /**
  * PulseTrack Live Share Tracking: a revocable, 12 h link family can open any time (not only during an SOS).
@@ -80,14 +81,7 @@ export function buildLiveShareLink(share: Pick<ActiveShare, 'id' | 'token'>): st
 }
 
 export function composeShareMessage(share: ActiveShare): string {
-  const name = useProfileStore.getState().fullName.trim() || 'A PulseTrack user';
-  const battery = useTelemetryStore.getState().batteryLevel;
-  const sos = currentIncidentId() !== null;
-  return [
-    `${name} is sharing live location with you on PulseTrack.`,
-    `Status: ${sos ? 'SOS ACTIVE' : 'SAFE'}${battery !== null ? ` · Battery ${battery}%` : ''}`,
-    buildLiveShareLink(share),
-  ].join('\n');
+  return buildShareMessage(currentIncidentId() !== null ? 'sos' : 'live', buildLiveShareLink(share));
 }
 
 /** Pushes the current GPS, battery, network, armed state and route. Silent on failure (next tick retries). */

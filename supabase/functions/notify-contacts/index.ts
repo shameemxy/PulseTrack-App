@@ -23,6 +23,51 @@ interface SendResult {
 
 const MAX_CONTACTS = 5;
 const DEFAULT_WA_SANDBOX_FROM = 'whatsapp:+14155238886';
+const NAME_NOT_PROVIDED = 'Name not provided';
+const MEDICAL_MAX_CHARS_CHAT = 160;
+const MEDICAL_MAX_CHARS_SMS = 80;
+
+interface MessageFields {
+  name: string;
+  age: number | null;
+  blood: string | null;
+  medical: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  batteryPct: number | null;
+  notes: string[];
+  link: string;
+}
+
+function trimMedical(notes: string, max: number): string {
+  const flat = notes.replace(/\s+/g, ' ').trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * Same fields and order as the app's shareMessage.ts (Name, Age, Blood, Medical, Location +/- accuracy, Battery,
+ * link); empty fields are omitted. `notes` carry the server-only facts (phone went silent, Bluetooth relay).
+ */
+function buildSosMessage(f: MessageFields): string {
+  const lines = ['URGENT: PulseTrack SOS'];
+  const identity: string[] = [];
+  if (f.name) identity.push(`Name: ${f.name}`);
+  if (f.age !== null) identity.push(`Age: ${f.age}`);
+  if (f.blood) identity.push(`Blood: ${f.blood}`);
+  if (identity.length) lines.push(identity.join(' · '));
+  lines.push(...f.notes);
+  if (f.medical) lines.push(`Medical: ${f.medical}`);
+  if (f.latitude !== null && f.longitude !== null) {
+    const acc = f.accuracyM !== null && f.accuracyM > 0 ? ` (±${Math.round(f.accuracyM)} m)` : '';
+    lines.push(`Location: ${f.latitude.toFixed(5)}, ${f.longitude.toFixed(5)}${acc}`);
+  }
+  if (f.batteryPct !== null) lines.push(`Battery: ${Math.round(f.batteryPct)}%`);
+  if (f.link) lines.push(`Track live: ${f.link}`);
+  return lines.join('\n');
+}
+
+const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -123,7 +168,9 @@ Deno.serve(async (req) => {
 
     const { data: pub } = await supabase
       .from('incidents_public')
-      .select('id, user_id, status, victim_name, device_lost, contacts_notified_at, source')
+      .select(
+        'id, user_id, status, victim_name, device_lost, contacts_notified_at, source, latitude, longitude, accuracy, battery_pct'
+      )
       .eq('id', incidentId)
       .maybeSingle();
     if (!pub) return json({ error: 'Incident not found' }, 404);
@@ -147,6 +194,7 @@ Deno.serve(async (req) => {
     };
 
     let contacts: Contact[] = [];
+    let medicalProfile: { age: number | null; blood: string | null; notes: string } = { age: null, blood: null, notes: '' };
 
     if (kind === 'initial') {
       // Idempotent claim: only the call that flips contacts_notified_at null -> now() proceeds.
@@ -162,11 +210,17 @@ Deno.serve(async (req) => {
       }
 
       // The activation trigger can fire a moment before the phone writes incidents_private; wait briefly.
-      let priv: { victim_name?: string; ice_contacts?: unknown } | null = null;
+      let priv: {
+        victim_name?: string;
+        ice_contacts?: unknown;
+        age?: number | null;
+        blood_group?: string | null;
+        medical_notes?: string | null;
+      } | null = null;
       for (let i = 0; i < 8; i++) {
         const { data } = await supabase
           .from('incidents_private')
-          .select('victim_name, ice_contacts')
+          .select('victim_name, ice_contacts, age, blood_group, medical_notes')
           .eq('incident_id', incidentId)
           .maybeSingle();
         if (data) {
@@ -186,6 +240,11 @@ Deno.serve(async (req) => {
         raw = (saved ?? []).map((c) => ({ name: String(c.name ?? ''), phone: String(c.phone ?? '') }));
       }
       contacts = raw.slice(0, MAX_CONTACTS);
+      medicalProfile = {
+        age: numOrNull(priv?.age),
+        blood: priv?.blood_group?.trim() || null,
+        notes: String(priv?.medical_notes ?? ''),
+      };
       (pub as Record<string, unknown>).victim_name =
         priv?.victim_name || (pub.victim_name as string | null) || null;
     } else {
@@ -207,6 +266,24 @@ Deno.serve(async (req) => {
     }
 
     const victim = String(pub.victim_name ?? '').trim() || 'A PulseTrack user';
+    const knownName = String(pub.victim_name ?? '').trim();
+    const messageFields = (medicalMax: number, link: string): MessageFields => {
+      const notes: string[] = [];
+      if (pub.device_lost) notes.push('Their phone stopped responding during the safety countdown.');
+      if (isMeshRelay) notes.push('Relayed over Bluetooth by a nearby phone; unverified, location may be approximate.');
+      return {
+        name: knownName && knownName !== NAME_NOT_PROVIDED ? knownName : '',
+        age: medicalProfile.age,
+        blood: medicalProfile.blood,
+        medical: trimMedical(medicalProfile.notes, medicalMax),
+        latitude: numOrNull(pub.latitude),
+        longitude: numOrNull(pub.longitude),
+        accuracyM: numOrNull(pub.accuracy),
+        batteryPct: numOrNull(pub.battery_pct),
+        notes,
+        link,
+      };
+    };
 
     if (contacts.length === 0) {
       await record({
@@ -262,14 +339,10 @@ Deno.serve(async (req) => {
             link = `${webBase}/alert/${incidentId}?token=${familyToken}`;
           }
         }
-        const text =
-          kind === 'initial'
-            ? `PulseTrack SOS: ${victim} may be in danger${
-                pub.device_lost ? ' and their phone stopped responding during the safety countdown' : ''
-              }${
-                isMeshRelay ? ' (alert relayed over Bluetooth by a nearby phone; unverified, location may be approximate)' : ''
-              }.${link ? ` Live location & updates: ${link}` : ''}`
-            : `PulseTrack update: False alarm, I am safe. - ${victim}`;
+        const falseAlarmText = `PulseTrack update: False alarm, I am safe. - ${victim}`;
+        // WhatsApp carries the longer medical excerpt; SMS stays short (every extra segment costs more).
+        const chatText = kind === 'initial' ? buildSosMessage(messageFields(MEDICAL_MAX_CHARS_CHAT, link)) : falseAlarmText;
+        const smsText = kind === 'initial' ? buildSosMessage(messageFields(MEDICAL_MAX_CHARS_SMS, link)) : falseAlarmText;
 
         // --- WhatsApp first ---
         let waError: string | null = null;
@@ -279,7 +352,7 @@ Deno.serve(async (req) => {
             params.ContentSid = waContentSid;
             params.ContentVariables = JSON.stringify({ '1': victim, '2': link || 'n/a' });
           } else {
-            params.Body = text;
+            params.Body = chatText;
           }
           const wa = await twilioSend(sid!, token!, params);
           if (wa.ok) {
@@ -311,7 +384,7 @@ Deno.serve(async (req) => {
           }
           return 'failed';
         }
-        const smsParams: Record<string, string> = { To: phone, Body: text };
+        const smsParams: Record<string, string> = { To: phone, Body: smsText };
         if (smsService) smsParams.MessagingServiceSid = smsService;
         else smsParams.From = smsFrom!;
         const sms = await twilioSend(sid!, token!, smsParams);

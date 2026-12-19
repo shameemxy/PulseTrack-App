@@ -28,6 +28,7 @@ export async function showAndroidLockScreenCard(alertId: string): Promise<void> 
     const name = p.fullName.trim() || NAME_NOT_PROVIDED;
     const phone = p.phoneNumber.trim() || 'No phone';
     const bg = p.bloodGroup ?? 'Unknown';
+    const agePart = p.age !== null ? ` · Age ${p.age}` : '';
     const place = p.nativePlace.trim() || 'Not specified';
     const ice = p.contacts[0]
       ? `${p.contacts[0].name} (${p.contacts[0].phone})`
@@ -36,7 +37,7 @@ export async function showAndroidLockScreenCard(alertId: string): Promise<void> 
     await Notifications.scheduleNotificationAsync({
       identifier: RESCUER_NOTIF_ID,
       content: {
-        title: `SOS ACTIVE (${alertId}) — ${name} · Blood: ${bg}`,
+        title: `SOS ACTIVE (${alertId}) — ${name}${agePart} · Blood: ${bg}`,
         body: `Phone: ${phone} | Native: ${place} | ICE: ${ice}`,
         sticky: true,
         autoDismiss: false,

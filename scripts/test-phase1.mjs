@@ -7,7 +7,10 @@ import {
   distanceToPolyline,
   offsetPerpendicularToRoute,
   RouteWatchdogMachine,
+  watchdogOptionsFor,
+  reduceRoute,
 } from '../src/services/routeGeometry.ts';
+import { formatShareMessage, trimMedical, SHARE_HEADERS } from '../src/services/shareFormat.ts';
 import { backoffMs, selectRunnable } from '../src/services/outboxOrder.ts';
 import { recordMotionPeak, recordNoisePeak, snapshotPeaks, resetPeaks } from '../src/services/peakTracker.ts';
 import { ImpactDetector, STILL_HOLD_MS, WARMUP_MS } from '../src/services/impactDetector.ts';
@@ -416,6 +419,98 @@ test('Android: a peak-hold clap (about -6 dBFS) stays under the 80 dB trigger; a
 test('High-Sensitivity (75 dB threshold) lets a slightly quieter sustained shout through', () => {
   assert.equal(runAudio(Array(20).fill(-9), IOS, { thr: AUDIO_THR - 5 }).triggered, true);
   assert.equal(runAudio(Array(20).fill(-9), IOS).triggered, false);
+});
+
+
+console.log('phase 3: dynamic watchdog options, approaching state, route reduction');
+test('watchdogOptionsFor(300) equals the old fixed defaults', () => {
+  const o = watchdogOptionsFor(300);
+  assert.deepEqual([o.deviationM, o.hysteresisM, o.maxAccuracyM, o.confirmFixes], [300, 150, 75, 2]);
+});
+test('watchdogOptionsFor(25): re-arm 12.5 m, accuracy gate 15 m, 3 confirming fixes', () => {
+  const o = watchdogOptionsFor(25);
+  assert.deepEqual([o.deviationM, o.hysteresisM, o.maxAccuracyM, o.confirmFixes], [25, 12.5, 15, 3]);
+});
+test('accuracy gate is min(75, max(15, 0.5x limit)) and confirmations switch at 100 m', () => {
+  assert.equal(watchdogOptionsFor(20).maxAccuracyM, 15);
+  assert.equal(watchdogOptionsFor(60).maxAccuracyM, 30);
+  assert.equal(watchdogOptionsFor(500).maxAccuracyM, 75);
+  assert.equal(watchdogOptionsFor(99).confirmFixes, 3);
+  assert.equal(watchdogOptionsFor(100).confirmFixes, 2);
+});
+test('25 m limit needs 3 confirming off-route fixes and ignores a GPS +/-30 m fix', () => {
+  const m = new RouteWatchdogMachine(watchdogOptionsFor(25));
+  const off40 = offsetPerpendicularToRoute(mid, route, 40);
+  assert.equal(m.evaluate(fixAt(off40, 1000, 30), route).event, 'ignored_accuracy');
+  assert.equal(m.evaluate(fixAt(off40, 3000, 8), route).event, 'none');
+  assert.equal(m.evaluate(fixAt(off40, 5000, 8), route).event, 'none');
+  assert.equal(m.evaluate(fixAt(off40, 7000, 8), route).event, 'deviation');
+});
+test('re-arms below 0.5x the limit, not before', () => {
+  const m = new RouteWatchdogMachine(watchdogOptionsFor(40));
+  const off60 = offsetPerpendicularToRoute(mid, route, 60);
+  const off30 = offsetPerpendicularToRoute(mid, route, 30);
+  const off10 = offsetPerpendicularToRoute(mid, route, 10);
+  for (let i = 0; i < 3; i++) m.evaluate(fixAt(off60, 1000 + i * 2000, 5), route);
+  assert.equal(m.evaluate(fixAt(off30, 9000, 5), route).event, 'none'); // 30 m is inside 40 but above 20
+  assert.equal(m.evaluate(fixAt(off10, 11000, 5), route).event, 'recovered');
+});
+test('approaching: off-route fixes never alert until one lands inside the limit', () => {
+  const m = new RouteWatchdogMachine();
+  m.reset(true);
+  assert.equal(m.evaluate(fixAt(off400, 1000), route).event, 'approaching');
+  assert.equal(m.evaluate(fixAt(off400, 2000), route).event, 'approaching');
+  assert.equal(m.evaluate(fixAt(off400, 3000), route).event, 'approaching');
+  assert.equal(m.evaluate(fixAt(near100, 4000), route).event, 'armed_on_route');
+  assert.equal(m.evaluate(fixAt(off400, 5000), route).event, 'none');
+  assert.equal(m.evaluate(fixAt(off400, 6000), route).event, 'deviation');
+});
+test('approaching still honours the accuracy gate (a bad fix cannot arm it)', () => {
+  const m = new RouteWatchdogMachine();
+  m.reset(true);
+  assert.equal(m.evaluate(fixAt(mid, 1000, 200), route).event, 'ignored_accuracy');
+});
+test('configure() applies a new limit to the next fix', () => {
+  const m = new RouteWatchdogMachine();
+  const off100 = offsetPerpendicularToRoute(mid, route, 100);
+  assert.equal(m.evaluate(fixAt(off100, 1000), route).event, 'none');
+  m.configure(watchdogOptionsFor(50));
+  m.evaluate(fixAt(off100, 2000), route);
+  m.evaluate(fixAt(off100, 3000), route);
+  assert.equal(m.evaluate(fixAt(off100, 4000), route).event, 'deviation');
+});
+test('reduceRoute keeps the ends and caps the count; detection geometry is untouched', () => {
+  const long = Array.from({ length: 1000 }, (_, i) => ({ latitude: 12 + i * 1e-4, longitude: 74 }));
+  const r = reduceRoute(long, 80);
+  assert.equal(r.length, 80);
+  assert.deepEqual(r[0], long[0]);
+  assert.deepEqual(r[79], long[999]);
+  assert.equal(long.length, 1000);
+  assert.equal(reduceRoute(long.slice(0, 10), 80).length, 10);
+});
+
+console.log('phase 3: shared share message');
+const base = { header: SHARE_HEADERS.live, name: 'Asha', age: 34, blood: 'O+', medical: 'Asthma', latitude: 12.9141, longitude: 74.856, accuracyM: 12.4, batteryPct: 75, link: 'https://x/track/1?token=t' };
+test('full message has every field in order', () => {
+  assert.equal(
+    formatShareMessage(base, 'live'),
+    ['PulseTrack Live Location', 'Name: Asha · Age: 34 · Blood: O+', 'Medical: Asthma', 'Location: 12.91410, 74.85600 (±12 m)', 'Battery: 75%', 'Live tracking: https://x/track/1?token=t'].join('\n')
+  );
+});
+test('empty fields are omitted, not shown as Unknown', () => {
+  const msg = formatShareMessage({ ...base, name: '', age: null, blood: null, medical: '', latitude: null, longitude: null, accuracyM: null, batteryPct: null }, 'live');
+  assert.equal(msg, 'PulseTrack Live Location\nLive tracking: https://x/track/1?token=t');
+});
+test('age 0 is kept (a newborn is a valid age), missing accuracy drops the +/- part', () => {
+  const msg = formatShareMessage({ ...base, age: 0, accuracyM: null }, 'live');
+  assert.ok(msg.includes('Age: 0'));
+  assert.ok(msg.includes('Location: 12.91410, 74.85600\n'));
+});
+test('medical notes trim to 160 characters with an ellipsis, whitespace collapsed', () => {
+  const t = trimMedical('a   b\n'.repeat(100));
+  assert.ok(t.length <= 160 && t.endsWith('…'));
+  assert.equal(trimMedical('  short   note '), 'short note');
+  assert.ok(trimMedical('x'.repeat(500), 80).length <= 80);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

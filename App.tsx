@@ -12,6 +12,7 @@ import { startLocationHeartbeat } from './src/services/locationHeartbeat';
 import { syncProfileIfNeeded } from './src/services/profileSync';
 import { initLiveShare } from './src/services/liveShareService';
 import { startCountdownAlert } from './src/services/countdownAlert';
+import { startCountdownController } from './src/services/countdownController';
 
 const PROFILE_SYNC_RETRY_MS = 60_000;
 
@@ -31,6 +32,7 @@ export default function App() {
   useEffect(() => startLocationHeartbeat(), []);
   useEffect(() => initLiveShare(), []);
   useEffect(() => startCountdownAlert(), []);
+  useEffect(() => startCountdownController(), []);
 
   useEffect(() => {
     if (!profileHydrated) return;

@@ -1,64 +1,24 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, Pressable, Modal, AppState, StyleSheet } from 'react-native';
+import React from 'react';
+import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEmergencyStore } from '../../stores/useEmergencyStore';
 import { useAppStore } from '../../stores/useAppStore';
-import { executeTier1Alert } from '../../services/tier1_internet';
-import { audioSirenService } from '../../services/audioSiren';
 import { getDesignTokens, cardShadow, MIN_TOUCH, tabular } from '../../theme/design';
 import { tr } from '../../i18n/translations';
 
-interface AbortCountdownModalProps {
-  onDispatched: () => void;
-}
-
-export const AbortCountdownModal: React.FC<AbortCountdownModalProps> = ({ onDispatched }) => {
+/**
+ * Display only. Ticking, dispatch, notifications and the resume decision live in
+ * services/countdownController.ts (started from App.tsx), so the countdown works whether or not this is mounted.
+ */
+export const AbortCountdownModal: React.FC = () => {
   const sec = useEmergencyStore((s) => s.abortCountdownSec);
   const reason = useEmergencyStore((s) => s.abortReason);
-  const tickAbortCountdown = useEmergencyStore((s) => s.tickAbortCountdown);
   const cancelAbortCountdown = useEmergencyStore((s) => s.cancelAbortCountdown);
-  const completeAbortCountdown = useEmergencyStore((s) => s.completeAbortCountdown);
   const isStealthMode = useEmergencyStore((s) => s.isStealthMode);
   const theme = useAppStore((s) => s.theme);
   const language = useAppStore((s) => s.language);
   // Stealth-aware: a bright native Modal sits above the OLED blackout veil and would expose the alert.
   const t = getDesignTokens(theme, isStealthMode);
-
-  const dispatchedRef = useRef(false);
-  const counting = sec !== null;
-
-  // The countdown is derived from a wall-clock deadline, so it can't stall or drift when JS timers are
-  // throttled (screen off / app backgrounded). Re-derive 4x per second and again the moment the app resumes.
-  useEffect(() => {
-    if (!counting) {
-      dispatchedRef.current = false;
-      return;
-    }
-    const interval = setInterval(() => {
-      tickAbortCountdown();
-    }, 250);
-    const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') tickAbortCountdown();
-    });
-    return () => {
-      clearInterval(interval);
-      appSub.remove();
-    };
-  }, [counting, tickAbortCountdown]);
-
-  useEffect(() => {
-    if (sec === null) return;
-    if (sec === 0) {
-      if (dispatchedRef.current) return;
-      dispatchedRef.current = true;
-      const triggerReason = reason ?? 'AUTO_COUNTDOWN';
-      completeAbortCountdown();
-      void executeTier1Alert(triggerReason);
-      if (!isStealthMode) audioSirenService.scheduleSirenAfterAutoClip();
-      onDispatched();
-      return;
-    }
-  }, [sec, reason, isStealthMode, completeAbortCountdown, onDispatched]);
 
   if (sec === null) return null;
 

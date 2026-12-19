@@ -32,6 +32,7 @@ import { supabase, fetchDispatchedHelplines, fetchContactNotifications } from '.
 import { dismissAndroidLockScreenCard } from '../services/lockScreenCard';
 import { getDesignTokens, ON_FILL, SCRIM, cardShadow, tabular, LAYOUT, MIN_TOUCH } from '../theme/design';
 import { tr } from '../i18n/translations';
+import { buildShareMessage } from '../services/shareMessage';
 import type { ContactNotification, DeliveryChannelState, DispatchedHelpline, IncidentStatus } from '../types';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -63,6 +64,7 @@ export const VictimDashboardScreen: React.FC = () => {
 
   const fullName = useProfileStore((s) => s.fullName);
   const phoneNumber = useProfileStore((s) => s.phoneNumber);
+  const age = useProfileStore((s) => s.age);
   const bloodGroup = useProfileStore((s) => s.bloodGroup);
   const nativePlace = useProfileStore((s) => s.nativePlace);
   const medicalNotes = useProfileStore((s) => s.medicalNotes);
@@ -245,7 +247,7 @@ export const VictimDashboardScreen: React.FC = () => {
     if (!familyLink) return;
     try {
       await Share.share({
-        message: `URGENT PulseTrack Live Emergency Tracking: ${familyLink}`,
+        message: buildShareMessage('sos', familyLink),
       });
     } catch {
       /* cancelled */
@@ -559,7 +561,7 @@ export const VictimDashboardScreen: React.FC = () => {
             {fullName.trim() || NAME_NOT_PROVIDED}
           </Text>
           <Text style={[styles.victimMeta, tabular, { color: t.textSecondary }]}>
-            Phone: {phoneNumber || 'Not set'} · Native: {nativePlace || 'Not set'}
+            {age !== null ? `Age: ${age} · ` : ''}Phone: {phoneNumber || 'Not set'} · Native: {nativePlace || 'Not set'}
           </Text>
           {medicalNotes ? (
             <Text style={[styles.medNotes, { backgroundColor: t.cardInner, color: t.textPrimary }]}>

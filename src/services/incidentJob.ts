@@ -58,6 +58,7 @@ export async function buildIncidentJob(
     privateRow: {
       victim_name: profile.fullName.trim() || NAME_NOT_PROVIDED,
       victim_phone: profile.phoneNumber.trim() || null,
+      age: profile.age,
       blood_group: profile.bloodGroup,
       native_place: profile.nativePlace.trim() || null,
       medical_notes: profile.medicalNotes.trim() || null,

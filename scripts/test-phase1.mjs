@@ -211,15 +211,15 @@ test('confirm runs before media and abort runs last (locked pre-alert ordering)'
 
 console.log('notify-contacts phone normalisation');
 test('10-digit Indian numbers get +91', () => {
-  assert.equal(normalizePhone('9480486500'), '+919480486500');
-  assert.equal(normalizePhone('94804 86500'), '+919480486500');
-  assert.equal(normalizePhone('09480486500'), '+919480486500');
-  assert.equal(normalizePhone('919480486500'), '+919480486500');
+  assert.equal(normalizePhone('9000000000'), '+919000000000');
+  assert.equal(normalizePhone('90000 00000'), '+919000000000');
+  assert.equal(normalizePhone('09000000000'), '+919000000000');
+  assert.equal(normalizePhone('910000000000'), '+910000000000');
 });
 test('E.164 numbers pass through, junk is rejected', () => {
-  assert.equal(normalizePhone('+91 94804-86500'), '+919480486500');
+  assert.equal(normalizePhone('+91 00000-00000'), '+910000000000');
   assert.equal(normalizePhone('+14155238886'), '+14155238886');
-  assert.equal(normalizePhone('0091 9480486500'), '+919480486500');
+  assert.equal(normalizePhone('0091 0000000000'), '+910000000000');
   assert.equal(normalizePhone('12345'), null);
   assert.equal(normalizePhone(''), null);
   assert.equal(normalizePhone('abc'), null);
